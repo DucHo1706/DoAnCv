@@ -59,9 +59,15 @@ async def lifespan(app: FastAPI):
     finally:
         sync_task.cancel()
 
+# 0. Xác thực khóa nội bộ giữa Backend ASP.NET Core và AI Service (hỗ trợ cả AI_INTERNAL_API_KEY và INTERNAL_API_KEY)
+INTERNAL_API_KEY = (
+    os.getenv("AI_INTERNAL_API_KEY", "").strip()
+    or os.getenv("INTERNAL_API_KEY", "").strip()
+)
 _disable_docs = (
     os.getenv("DISABLE_API_DOCS", "false").strip().lower() == "true"
     or os.getenv("ENV", "").strip().lower() == "production"
+    or bool(INTERNAL_API_KEY)
 )
 
 app = FastAPI(
@@ -73,11 +79,9 @@ app = FastAPI(
     openapi_url=None if _disable_docs else "/openapi.json",
 )
 
-# 0. Xác thực khóa nội bộ giữa Backend ASP.NET Core và AI Service (khi cấu hình AI_INTERNAL_API_KEY)
-INTERNAL_API_KEY = os.getenv("AI_INTERNAL_API_KEY", "").strip()
 PUBLIC_PATHS = {"/", "/health"}
 if not INTERNAL_API_KEY:
-    logger.warning("AI_INTERNAL_API_KEY chưa được cấu hình; chế độ xác thực nội bộ đang tắt (chỉ nên dùng cho local dev).")
+    logger.warning("AI_INTERNAL_API_KEY/INTERNAL_API_KEY chưa được cấu hình; chế độ xác thực nội bộ đang tắt (chỉ nên dùng cho local dev).")
 
 
 @app.middleware("http")
