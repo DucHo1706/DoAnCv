@@ -10,7 +10,10 @@ _MAX_TRACKED_KEYS = 2000
 
 
 def _is_internal_caller(request: Request, client_ip: str) -> bool:
-    internal_key = os.getenv("AI_INTERNAL_API_KEY", "").strip()
+    internal_key = (
+        os.getenv("AI_INTERNAL_API_KEY", "").strip()
+        or os.getenv("INTERNAL_API_KEY", "").strip()
+    )
     if internal_key and request.headers.get("x-internal-api-key", "").strip() == internal_key:
         return True
     return (
