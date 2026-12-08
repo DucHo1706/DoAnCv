@@ -1,49 +1,85 @@
-import {
-  SkillMatchedIcon,
-  SkillMissingIcon,
-} from "../../../../components/common/AppIcons";
+import { ArrowLeftOutlined, DownloadOutlined } from "@ant-design/icons";
 import {
   Alert,
   Button,
   Card,
   Col,
   Descriptions,
-  Progress,
+  Modal,
   Row,
-  Space,
-  Spin,
-  Tag,
-  Timeline,
-  Typography,
   Skeleton,
+  Space,
+  Tag,
+  Typography,
 } from "antd";
+import { SkillMatchedIcon, SkillMissingIcon } from "../../../../components/common/AppIcons";
 import PageContainer from "../../../../components/common/PageContainer";
+import EmptyState from "../../../../components/common/EmptyState";
 import AiDetailedTabs from "../../../../components/ai-report/AiDetailedTabs";
 import CompetencyTab from "../../../../components/ai-report/CompetencyTab";
 import StarOptimizationTab from "../../../../components/ai-report/StarOptimizationTab";
 import LanguageReviewTab from "../../../../components/ai-report/LanguageReviewTab";
-import { appTheme } from "../../../../constants/theme";
 import AiCoreIcon from "../../../../components/common/AiCoreIcon";
+import { appTheme } from "../../../../constants/theme";
 import { useCandidateDetail } from "./hooks/useCandidateDetail";
-import { ArrowLeftOutlined, DownloadOutlined } from "@ant-design/icons";
+import { CandidateActionSidebar } from "./components/CandidateActionSidebar";
+import { RejectApplicationModal } from "../CampaignApplicationsPage/components/RejectApplicationModal";
+import { ScheduleModalContent } from "../CampaignApplicationsPage/components/ScheduleModalContent";
 
 const { Text, Paragraph } = Typography;
 
 export default function CandidateDetailPage() {
   const {
-    navigate,
-    candidate,
-    loading,
-    parsed,
-    handleExportPDF,
+    navigate, candidate, loading, error, refetch,
+    parsed, statusUpdating, retryingAi, savingTalentPool, savedToTalentPool,
+    rejectModalOpen, setRejectModalOpen, rejectReasonType, setRejectReasonType,
+    rejectNote, setRejectNote, rejectSubmitting,
+    scheduleModalOpen, setScheduleModalOpen, scheduleSubmitting,
+    handleStatusChange, handleConfirmReject, handleConfirmSchedule,
+    handleRetryAi, handleSaveToTalentPool, handleExportPDF,
   } = useCandidateDetail();
 
   if (loading) {
     return (
       <PageContainer title="Chi tiết ứng viên">
-        <Card style={{ borderRadius: 16, border: "1px solid #E2E8F0", padding: 24 }}>
-          <Skeleton active paragraph={{ rows: 10 }} />
-        </Card>
+        <Row gutter={[20, 20]}>
+          <Col xs={24} xl={15}>
+            <Card style={{ borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}`, padding: 12 }}>
+              <Skeleton active paragraph={{ rows: 10 }} />
+            </Card>
+          </Col>
+          <Col xs={24} xl={9}>
+            <Card style={{ borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}`, padding: 12 }}>
+              <Skeleton active paragraph={{ rows: 6 }} />
+            </Card>
+          </Col>
+        </Row>
+      </PageContainer>
+    );
+  }
+
+  if (error) {
+    return (
+      <PageContainer
+        title="Chi tiết ứng viên"
+        extra={
+          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)} style={{ borderRadius: appTheme.radius.sm }}>
+            Quay lại
+          </Button>
+        }
+      >
+        <Alert
+          type="error"
+          showIcon
+          message="Không thể tải hồ sơ ứng viên"
+          description={error}
+          action={
+            <Button size="small" type="primary" onClick={() => void refetch()}>
+              Thử lại
+            </Button>
+          }
+          style={{ borderRadius: appTheme.radius.md }}
+        />
       </PageContainer>
     );
   }
@@ -51,16 +87,16 @@ export default function CandidateDetailPage() {
   if (!candidate) {
     return (
       <PageContainer title="Không tìm thấy hồ sơ">
-        <div style={{ textAlign: "center", padding: "100px 0" }}>
-          <Text type="secondary" style={{ fontSize: 16 }}>
-            Không tìm thấy hồ sơ ứng viên này hoặc bạn không có quyền truy cập.
-          </Text>
-          <div style={{ marginTop: 20 }}>
-            <Button type="primary" icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
-              Quay lại
-            </Button>
-          </div>
-        </div>
+        <Card style={{ borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}`, padding: 24 }}>
+          <EmptyState
+            description="Không tìm thấy hồ sơ ứng viên này hoặc bạn không có quyền truy cập."
+            action={
+              <Button type="primary" icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)} style={{ borderRadius: appTheme.radius.sm }}>
+                Quay lại
+              </Button>
+            }
+          />
+        </Card>
       </PageContainer>
     );
   }
@@ -69,14 +105,11 @@ export default function CandidateDetailPage() {
     <PageContainer
       title={candidate.candidateName}
       extra={
-        <Space size="middle">
+        <Space size="middle" wrap>
           <Button
             icon={<ArrowLeftOutlined />}
             onClick={() => navigate(-1)}
-            style={{
-              borderRadius: 12,
-              fontFamily: appTheme.font.family,
-            }}
+            style={{ borderRadius: appTheme.radius.sm, fontFamily: appTheme.font.family }}
           >
             Quay lại
           </Button>
@@ -88,7 +121,7 @@ export default function CandidateDetailPage() {
             style={{
               background: appTheme.colors.primary,
               borderColor: appTheme.colors.primary,
-              borderRadius: 12,
+              borderRadius: appTheme.radius.sm,
               fontWeight: 600,
               fontFamily: appTheme.font.family,
             }}
@@ -102,21 +135,17 @@ export default function CandidateDetailPage() {
         {/* ======= CỘT TRÁI: THÔNG TIN + BÁO CÁO AI ======= */}
         <Col xs={24} xl={15}>
           <Card
-            title={
-              <span style={{ fontFamily: appTheme.font.family, fontWeight: 700, fontSize: 16 }}>
-                Thông tin cơ bản
-              </span>
-            }
+            title={<span style={{ fontFamily: appTheme.font.family, fontWeight: 700, fontSize: 16 }}>Thông tin cơ bản</span>}
             style={{
-              borderRadius: 16,
+              borderRadius: appTheme.radius.lg,
               border: `1px solid ${appTheme.colors.border}`,
               background: appTheme.colors.surface,
               boxShadow: appTheme.shadow.card,
               marginBottom: 20,
             }}
-            bodyStyle={{ padding: 24 }}
+            styles={{ body: { padding: 24 } }}
           >
-            <Descriptions column={2} bordered style={{ fontFamily: appTheme.font.family }}>
+            <Descriptions column={{ xs: 1, sm: 2 }} bordered style={{ fontFamily: appTheme.font.family }}>
               <Descriptions.Item label="Email">
                 <Text style={{ color: appTheme.colors.textPrimary }}>{candidate.email}</Text>
               </Descriptions.Item>
@@ -126,7 +155,7 @@ export default function CandidateDetailPage() {
               <Descriptions.Item label="Vị trí ứng tuyển">
                 <Text strong style={{ color: appTheme.colors.primary }}>{candidate.jobTitle}</Text>
               </Descriptions.Item>
-              <Descriptions.Item label="Trạng thái">
+              <Descriptions.Item label="Đánh giá AI">
                 {(() => {
                   let color = "#64748B";
                   let bg = "#F1F5F9";
@@ -134,30 +163,15 @@ export default function CandidateDetailPage() {
                   const classification = candidate.classification;
                   if (classification) {
                     if (classification.includes("Phù hợp cao") || classification === "Phù hợp") {
-                      color = appTheme.colors.success;
-                      bg = "#F0FDF4";
-                      border = "#BBF7D0";
+                      color = appTheme.colors.success; bg = "#F0FDF4"; border = "#BBF7D0";
                     } else if (classification.includes("Nên xem xét")) {
-                      color = appTheme.colors.warning;
-                      bg = "#FFFBEB";
-                      border = "#FDE68A";
+                      color = appTheme.colors.warning; bg = "#FFFBEB"; border = "#FDE68A";
                     } else {
-                      color = appTheme.colors.error;
-                      bg = "#FEF2F2";
-                      border = "#FECACA";
+                      color = appTheme.colors.error; bg = "#FEF2F2"; border = "#FECACA";
                     }
                   }
                   return (
-                    <Tag
-                      style={{
-                        background: bg,
-                        color: color,
-                        border: `1px solid ${border}`,
-                        borderRadius: 8,
-                        padding: "3px 10px",
-                        fontWeight: 600,
-                      }}
-                    >
+                    <Tag style={{ background: bg, color, border: `1px solid ${border}`, borderRadius: appTheme.radius.sm, padding: "3px 10px", fontWeight: 600 }}>
                       {classification || "Đã nhận CV"}
                     </Tag>
                   );
@@ -165,30 +179,12 @@ export default function CandidateDetailPage() {
               </Descriptions.Item>
               <Descriptions.Item label="Điểm phù hợp" span={2}>
                 {(() => {
-                  let color = appTheme.colors.error;
-                  let bg = "#FEF2F2";
-                  let border = "#FECACA";
+                  let color = appTheme.colors.error; let bg = "#FEF2F2"; let border = "#FECACA";
                   const score = candidate.aiScore;
-                  if (score >= 75) {
-                    color = appTheme.colors.success;
-                    bg = "#F0FDF4";
-                    border = "#BBF7D0";
-                  } else if (score >= 50) {
-                    color = appTheme.colors.warning;
-                    bg = "#FFFBEB";
-                    border = "#FDE68A";
-                  }
+                  if (score >= 75) { color = appTheme.colors.success; bg = "#F0FDF4"; border = "#BBF7D0"; }
+                  else if (score >= 50) { color = appTheme.colors.warning; bg = "#FFFBEB"; border = "#FDE68A"; }
                   return (
-                    <Tag
-                      style={{
-                        background: bg,
-                        color: color,
-                        border: `1px solid ${border}`,
-                        fontWeight: 700,
-                        borderRadius: 8,
-                        padding: "3px 10px",
-                      }}
-                    >
+                    <Tag className="tabular-nums" style={{ background: bg, color, border: `1px solid ${border}`, fontWeight: 700, borderRadius: appTheme.radius.sm, padding: "3px 10px" }}>
                       {score} / 100
                     </Tag>
                   );
@@ -203,87 +199,66 @@ export default function CandidateDetailPage() {
                   description={
                     <div>
                       <Paragraph style={{ marginBottom: 12, color: "#475569", fontFamily: appTheme.font.family }}>
-                        Hồ sơ này được AI chấm bằng phiên bản cũ nên chỉ có nhận xét tổng quát. Kết quả được giữ nguyên theo CV tại thời điểm ứng tuyển.
+                        Hồ sơ này chưa có báo cáo AI chi tiết dạng cấu trúc. Bạn có thể bấm "Đánh giá AI lại" ở thanh bên phải để chạy lại phân tích.
                       </Paragraph>
-                      <Paragraph
-                        style={{
-                          padding: 14,
-                          background: "#f8fafc",
-                          borderRadius: 8,
-                          border: "1px solid #e2e8f0",
-                          color: "#334155",
-                          marginBottom: 16,
-                          fontFamily: appTheme.font.family,
-                        }}
-                      >
-                        <Text
-                          strong
-                          style={{ display: "block", marginBottom: 6, color: "#0f172a" }}
+                      {candidate.aiReason && (
+                        <Paragraph
+                          style={{
+                            padding: 14,
+                            background: appTheme.colors.surfaceMuted,
+                            borderRadius: appTheme.radius.sm,
+                            border: `1px solid ${appTheme.colors.border}`,
+                            color: "#334155",
+                            marginBottom: 0,
+                          }}
                         >
-                          Nhận xét AI:
-                        </Text>
-                        {(() => {
-                          try {
-                            const raw = String(candidate.aiReason);
-                            const braceIdx = raw.indexOf("{");
-                            const prefix = braceIdx > 0 ? raw.substring(0, braceIdx) : "";
-                            const jsonStr = braceIdx >= 0 ? raw.substring(braceIdx) : raw;
-                            const parsedData = JSON.parse(jsonStr);
-                            return (
-                              <span>
-                                {prefix && (
-                                  <span>
-                                    {prefix}
-                                    <br />
-                                  </span>
-                                )}
-                                {parsedData.score_analysis?.summary && (
-                                  <Paragraph style={{ marginBottom: 8, fontStyle: "italic" }}>
-                                    "{parsedData.score_analysis.summary}"
-                                  </Paragraph>
-                                )}
-                                {parsedData.score_analysis?.matched_skills?.length > 0 && (
-                                  <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
-                                    <SkillMatchedIcon size={14} />
-                                    <Text strong style={{ color: "#0F172A", marginRight: 6 }}>Kỹ năng khớp:</Text>
-                                    <Text>{parsedData.score_analysis.matched_skills.join(", ")}</Text>
-                                  </div>
-                                )}
-                                {parsedData.score_analysis?.missing_skills?.length > 0 && (
-                                  <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
-                                    <SkillMissingIcon size={14} />
-                                    <Text strong style={{ color: "#0F172A", marginRight: 6 }}>Kỹ năng thiếu:</Text>
-                                    <Text>{parsedData.score_analysis.missing_skills.join(", ")}</Text>
-                                  </div>
-                                )}
-                                {parsedData.score_analysis?.total_score && (
-                                  <div style={{ display: "flex", alignItems: "center" }}>
-                                    <Text strong style={{ color: "#2563EB", marginRight: 6 }}>Điểm tổng quan AI:</Text>
-                                    <Tag color="blue" style={{ fontWeight: 700 }}>{parsedData.score_analysis.total_score} / 100</Tag>
-                                  </div>
-                                )}
-                              </span>
-                            );
-                          } catch {
-                            return (
-                              <Text
-                                style={{
-                                  whiteSpace: "pre-wrap",
-                                  wordBreak: "break-word",
-                                  fontSize: 13,
-                                }}
-                              >
-                                {String(candidate.aiReason).substring(0, 500)}
-                              </Text>
-                            );
-                          }
-                        })()}
-                      </Paragraph>
+                          <Text strong style={{ display: "block", marginBottom: 6, color: appTheme.colors.textPrimary }}>
+                            Nhận xét AI:
+                          </Text>
+                          {(() => {
+                            try {
+                              const raw = String(candidate.aiReason);
+                              const braceIdx = raw.indexOf("{");
+                              const jsonStr = braceIdx >= 0 ? raw.substring(braceIdx) : raw;
+                              const parsedData = JSON.parse(jsonStr);
+                              return (
+                                <span>
+                                  {parsedData.score_analysis?.summary && (
+                                    <Paragraph style={{ marginBottom: 8, fontStyle: "italic" }}>
+                                      "{parsedData.score_analysis.summary}"
+                                    </Paragraph>
+                                  )}
+                                  {parsedData.score_analysis?.matched_skills?.length > 0 && (
+                                    <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
+                                      <SkillMatchedIcon size={14} />
+                                      <Text strong style={{ color: appTheme.colors.textPrimary, marginRight: 6 }}>Kỹ năng khớp:</Text>
+                                      <Text>{parsedData.score_analysis.matched_skills.join(", ")}</Text>
+                                    </div>
+                                  )}
+                                  {parsedData.score_analysis?.missing_skills?.length > 0 && (
+                                    <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
+                                      <SkillMissingIcon size={14} />
+                                      <Text strong style={{ color: appTheme.colors.textPrimary, marginRight: 6 }}>Kỹ năng thiếu:</Text>
+                                      <Text>{parsedData.score_analysis.missing_skills.join(", ")}</Text>
+                                    </div>
+                                  )}
+                                </span>
+                              );
+                            } catch {
+                              return (
+                                <Text style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 13 }}>
+                                  {String(candidate.aiReason).substring(0, 500)}
+                                </Text>
+                              );
+                            }
+                          })()}
+                        </Paragraph>
+                      )}
                     </div>
                   }
                   type="warning"
                   showIcon
-                  style={{ borderRadius: 12 }}
+                  style={{ borderRadius: appTheme.radius.md }}
                 />
               </div>
             )}
@@ -303,140 +278,107 @@ export default function CandidateDetailPage() {
                     type="primary"
                     icon={<DownloadOutlined />}
                     onClick={handleExportPDF}
-                    style={{ borderRadius: 12, fontWeight: 600, background: appTheme.colors.primary, borderColor: appTheme.colors.primary }}
+                    style={{ borderRadius: appTheme.radius.sm, fontWeight: 600 }}
                   >
                     Xuất báo cáo PDF
                   </Button>
                 }
                 style={{
-                  borderRadius: 16,
+                  borderRadius: appTheme.radius.lg,
                   border: `1px solid ${appTheme.colors.border}`,
                   boxShadow: appTheme.shadow.card,
                   background: appTheme.colors.surface,
                 }}
-                bodyStyle={{ padding: "20px 24px" }}
+                styles={{ body: { padding: "20px 24px" } }}
               >
-                <AiDetailedTabs
-                  parsedAnalysis={parsed}
-                  showLearningPath={false}
-                />
+                <AiDetailedTabs parsedAnalysis={parsed} showLearningPath={false} />
               </Card>
 
-              {/* Printable Area for PDF Export */}
-              <div id="ai-report-printable-area" style={{ display: "none", padding: "24px", background: "#FFFFFF", color: "#0F172A", fontFamily: appTheme.font.family }}>
-                <div style={{ textAlign: "center", marginBottom: "30px", borderBottom: "2px solid #2563EB", paddingBottom: "16px" }}>
-                  <h1 style={{ fontSize: "22px", fontWeight: 800, color: "#1E3A8A", margin: "0 0 8px" }}>
+              <div id="ai-report-printable-area" style={{ display: "none", padding: "24px", background: "#FFFFFF", color: appTheme.colors.textPrimary, fontFamily: appTheme.font.family }}>
+                <div style={{ textAlign: "center", marginBottom: 30, borderBottom: `2px solid ${appTheme.colors.primary}`, paddingBottom: 16 }}>
+                  <h1 style={{ fontSize: 22, fontWeight: 800, color: "#1E3A8A", margin: "0 0 8px" }}>
                     BÁO CÁO PHÂN TÍCH HỒ SƠ TUYỂN DỤNG CÁ NHÂN (AI)
                   </h1>
-                  <p style={{ color: "#64748B", fontSize: "14px", margin: 0 }}>
+                  <p style={{ color: appTheme.colors.textSecondary, fontSize: 14, margin: 0 }}>
                     Hệ thống AI Recruitment Screening & Recommendation - {new Date().toLocaleDateString("vi-VN")}
                   </p>
                 </div>
-
-                <div style={{ marginBottom: "24px", background: "#F8FAFC", padding: "16px 20px", borderRadius: "12px", border: "1px solid #E2E8F0" }}>
-                  <h3 style={{ margin: "0 0 12px", fontSize: "15px", fontWeight: 700, color: "#0F172A" }}>THÔNG TIN HỒ SƠ</h3>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px 24px", fontSize: "14px" }}>
+                <div style={{ marginBottom: 24, background: appTheme.colors.surfaceMuted, padding: "16px 20px", borderRadius: 12, border: `1px solid ${appTheme.colors.border}` }}>
+                  <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 700 }}>THÔNG TIN HỒ SƠ</h3>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px 24px", fontSize: 14 }}>
                     <div><strong>Ứng viên:</strong> {candidate.candidateName}</div>
                     <div><strong>Email:</strong> {candidate.email}</div>
                     <div><strong>Vị trí ứng tuyển:</strong> {candidate.jobTitle}</div>
-                    <div><strong>Điểm tương hợp AI:</strong> <span style={{ color: "#2563EB", fontWeight: 700 }}>{candidate.aiScore} / 100</span></div>
+                    <div><strong>Điểm tương hợp AI:</strong> <span style={{ color: appTheme.colors.primary, fontWeight: 700 }}>{candidate.aiScore} / 100</span></div>
                   </div>
                 </div>
-
-                <div style={{ marginTop: "24px" }}>
-                  <h2 style={{ fontSize: "16px", color: "#1E3A8A", borderBottom: "1px solid #E2E8F0", paddingBottom: "6px", fontWeight: 700 }}>
-                    1. NĂNG LỰC & CẢNH BÁO
-                  </h2>
+                <div style={{ marginTop: 24 }}>
+                  <h2 style={{ fontSize: 16, color: "#1E3A8A", borderBottom: `1px solid ${appTheme.colors.border}`, paddingBottom: 6, fontWeight: 700 }}>1. NĂNG LỰC & CẢNH BÁO</h2>
                   <CompetencyTab scoreAnalysis={parsed.score_analysis || {}} criteriaResults={parsed.criteria_results || []} />
                 </div>
-
-                <div style={{ marginTop: "34px", pageBreakBefore: "always" }}>
-                  <h2 style={{ fontSize: "16px", color: "#1E3A8A", borderBottom: "1px solid #E2E8F0", paddingBottom: "6px", fontWeight: 700 }}>
-                    2. TỐI ƯU HÓA (STAR)
-                  </h2>
+                <div style={{ marginTop: 34, pageBreakBefore: "always" }}>
+                  <h2 style={{ fontSize: 16, color: "#1E3A8A", borderBottom: `1px solid ${appTheme.colors.border}`, paddingBottom: 6, fontWeight: 700 }}>2. TỐI ƯU HÓA (STAR)</h2>
                   <StarOptimizationTab optimizationTips={parsed.optimization_tips || []} />
                 </div>
-
-                <div style={{ marginTop: "34px", pageBreakBefore: "always" }}>
-                  <h2 style={{ fontSize: "16px", color: "#1E3A8A", borderBottom: "1px solid #E2E8F0", paddingBottom: "6px", fontWeight: 700 }}>
-                    3. NGÔN TỪ & CHÂN THỰC
-                  </h2>
+                <div style={{ marginTop: 34, pageBreakBefore: "always" }}>
+                  <h2 style={{ fontSize: 16, color: "#1E3A8A", borderBottom: `1px solid ${appTheme.colors.border}`, paddingBottom: 6, fontWeight: 700 }}>3. NGÔN TỪ & CHÂN THỰC</h2>
                   <LanguageReviewTab languageReview={parsed.language_review || {}} />
                 </div>
-
               </div>
             </>
           )}
         </Col>
 
-        {/* ======= SIDEBAR BÊN PHẢI: TIẾN TRÌNH XỬ LÝ ======= */}
+        {/* ======= SIDEBAR BÊN PHẢI: THAO TÁC + ĐIỂM + LỊCH SỬ THẬT ======= */}
         <Col xs={24} xl={9}>
-          <Card
-            title={
-              <span style={{ fontFamily: appTheme.font.family, fontWeight: 700, fontSize: 16 }}>
-                Mức độ phù hợp
-              </span>
-            }
-            style={{
-              borderRadius: 16,
-              border: `1px solid ${appTheme.colors.border}`,
-              background: appTheme.colors.surface,
-              boxShadow: appTheme.shadow.card,
-              marginBottom: 20,
-              textAlign: "center",
+          <CandidateActionSidebar
+            candidate={candidate}
+            statusUpdating={statusUpdating}
+            retryingAi={retryingAi}
+            savingTalentPool={savingTalentPool}
+            savedToTalentPool={savedToTalentPool}
+            onStatusChange={handleStatusChange}
+            onOpenSchedule={() => setScheduleModalOpen(true)}
+            onOpenReject={() => {
+              setRejectReasonType(undefined);
+              setRejectNote("");
+              setRejectModalOpen(true);
             }}
-            bodyStyle={{ padding: 32 }}
-          >
-            <Progress
-              type="circle"
-              percent={candidate.aiScore}
-              strokeColor={
-                candidate.aiScore >= 75
-                  ? appTheme.colors.success
-                  : candidate.aiScore >= 50
-                    ? appTheme.colors.warning
-                    : appTheme.colors.error
-              }
-              strokeWidth={7}
-              trailColor="#e5e7eb"
-              format={(percent) => (
-                <div style={{ fontFamily: appTheme.font.family, fontWeight: 800, fontSize: 24, color: appTheme.colors.textPrimary }}>
-                  {percent}
-                  <span style={{ fontSize: 12, color: appTheme.colors.textSecondary, fontWeight: 500 }}>/100</span>
-                </div>
-              )}
-            />
-          </Card>
-
-          <Card
-            title={
-              <Space style={{ display: "inline-flex", alignItems: "center" }}>
-                <AiCoreIcon size={18} />
-                <span style={{ fontFamily: appTheme.font.family, fontWeight: 700, fontSize: 16 }}>
-                  Luồng xử lý hồ sơ
-                </span>
-              </Space>
-            }
-            style={{
-              borderRadius: 16,
-              border: `1px solid ${appTheme.colors.border}`,
-              background: appTheme.colors.surface,
-              boxShadow: appTheme.shadow.card,
-            }}
-            bodyStyle={{ padding: 24 }}
-          >
-            <Timeline
-              style={{ fontFamily: appTheme.font.family }}
-              items={[
-                { color: appTheme.colors.primary, children: <Text type="secondary" style={{ fontSize: 13 }}>CV đã được tải lên hệ thống</Text> },
-                { color: appTheme.colors.primary, children: <Text type="secondary" style={{ fontSize: 13 }}>Thông tin hồ sơ đã được trích xuất</Text> },
-                { color: appTheme.colors.primary, children: <Text type="secondary" style={{ fontSize: 13 }}>AI đã so khớp với JD</Text> },
-                { color: appTheme.colors.success, children: <Text strong style={{ fontSize: 13, color: appTheme.colors.success }}>Ứng viên đã được chấm điểm và xếp hạng</Text> },
-              ]}
-            />
-          </Card>
+            onNavigateEmail={() => navigate(`/recruiter/candidates/${candidate.id}/email`)}
+            onRetryAi={handleRetryAi}
+            onSaveTalentPool={handleSaveToTalentPool}
+          />
         </Col>
       </Row>
+
+      <RejectApplicationModal
+        open={rejectModalOpen}
+        candidateLabel={candidate.candidateName}
+        jobTitle={candidate.jobTitle}
+        reasonType={rejectReasonType}
+        note={rejectNote}
+        submitting={rejectSubmitting}
+        onReasonChange={setRejectReasonType}
+        onNoteChange={setRejectNote}
+        onConfirm={handleConfirmReject}
+        onCancel={() => setRejectModalOpen(false)}
+      />
+
+      <Modal
+        title={candidate.status === "Interview" ? "Chỉnh sửa lịch phỏng vấn" : "Lập lịch phỏng vấn"}
+        open={scheduleModalOpen}
+        onCancel={() => setScheduleModalOpen(false)}
+        footer={null}
+        destroyOnClose
+        width={720}
+      >
+        <ScheduleModalContent
+          application={candidate}
+          submitting={scheduleSubmitting}
+          onCancel={() => setScheduleModalOpen(false)}
+          onConfirm={handleConfirmSchedule}
+        />
+      </Modal>
     </PageContainer>
   );
 }

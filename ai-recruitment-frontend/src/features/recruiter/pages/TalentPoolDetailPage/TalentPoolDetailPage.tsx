@@ -24,12 +24,17 @@ import {
   Form,
   InputNumber,
   Skeleton,
+  Popconfirm,
+  Modal,
+  message,
 } from "antd";
 import {
   ArrowLeftOutlined,
   BarChartOutlined,
   CheckCircleOutlined,
+  DeleteOutlined,
   DownloadOutlined,
+  EditOutlined,
   LockOutlined,
   PlusOutlined,
   SendOutlined,
@@ -42,7 +47,7 @@ import { useMemo, useState } from "react";
 import PageContainer from "../../../../components/common/PageContainer";
 import { useTalentPoolDetail } from "./hooks/useTalentPoolDetail";
 import { getApplicationStatusLabel, getSourcingPriorityLabel, getSourcingStageLabel } from "../../../../utils/statusLabels";
-import { talentPoolService } from "../../../talent-pool/services/talentPoolService";
+import { talentPoolService } from "../../services/talentPoolService";
 import { useRecruitmentMetadata } from "../../hooks/useRecruitmentMetadata";
 
 const { Text, Title, Paragraph } = Typography;
@@ -89,6 +94,42 @@ export default function TalentPoolDetailPage() {
   } = useTalentPoolDetail();
   const [profileSaving, setProfileSaving] = useState(false);
   const [workspaceSection, setWorkspaceSection] = useState<"profile" | "matching">("profile");
+  const [editingNote, setEditingNote] = useState<{ id: string; content: string } | null>(null);
+  const [savingNoteEdit, setSavingNoteEdit] = useState(false);
+
+  const handleSaveNoteEdit = async () => {
+    if (!candidate?.talentPoolCandidateId || !editingNote) return;
+    if (!editingNote.content.trim()) {
+      message.warning("Nội dung ghi chú không được để trống.");
+      return;
+    }
+    try {
+      setSavingNoteEdit(true);
+      await talentPoolService.updateTalentPoolNote(
+        candidate.talentPoolCandidateId,
+        editingNote.id,
+        editingNote.content.trim(),
+      );
+      message.success("Đã cập nhật ghi chú.");
+      setEditingNote(null);
+      window.location.reload();
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || "Không thể cập nhật ghi chú.");
+    } finally {
+      setSavingNoteEdit(false);
+    }
+  };
+
+  const handleDeleteNote = async (interactionId: string) => {
+    if (!candidate?.talentPoolCandidateId) return;
+    try {
+      await talentPoolService.deleteTalentPoolNote(candidate.talentPoolCandidateId, interactionId);
+      message.success("Đã xóa ghi chú.");
+      window.location.reload();
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || "Không thể xóa ghi chú.");
+    }
+  };
   const [profileForm] = Form.useForm();
   const { categories: profileCategories, positions: profilePositions, levels: profileLevels } = useRecruitmentMetadata();
 
@@ -720,9 +761,34 @@ export default function TalentPoolDetailPage() {
                           <div style={{ background: "#F8FAFC", padding: "8px 12px", borderRadius: 8, border: "1px solid #E2E8F0", marginBottom: 4 }}>
                             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
                               <Text strong style={{ fontSize: 13, color: "#0F172A" }}>{interaction.title}</Text>
-                              <Text type="secondary" style={{ fontSize: 11 }}>
-                                {new Date(interaction.createdAt).toLocaleDateString("vi-VN")}
-                              </Text>
+                              <Space size={4}>
+                                <Text type="secondary" style={{ fontSize: 11 }}>
+                                  {new Date(interaction.createdAt).toLocaleDateString("vi-VN")}
+                                </Text>
+                                {interaction.type === "HrNote" && (
+                                  <>
+                                    <Button
+                                      type="text"
+                                      size="small"
+                                      icon={<EditOutlined />}
+                                      onClick={() =>
+                                        setEditingNote({
+                                          id: interaction.interactionId,
+                                          content: interaction.content || "",
+                                        })
+                                      }
+                                    />
+                                    <Popconfirm
+                                      title="Xóa ghi chú này?"
+                                      okText="Xóa"
+                                      cancelText="Hủy"
+                                      onConfirm={() => void handleDeleteNote(interaction.interactionId)}
+                                    >
+                                      <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                                    </Popconfirm>
+                                  </>
+                                )}
+                              </Space>
                             </div>
                             <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 6 }}>
                               <Tag color="blue" style={{ fontSize: 10, margin: 0, padding: "0 4px", borderRadius: 8 }}>
@@ -756,6 +822,25 @@ export default function TalentPoolDetailPage() {
           </Space>
         </Col>
       </Row>
+      <Modal
+        title="Chỉnh sửa ghi chú HR"
+        open={Boolean(editingNote)}
+        onCancel={() => setEditingNote(null)}
+        onOk={() => void handleSaveNoteEdit()}
+        confirmLoading={savingNoteEdit}
+        okText="Lưu thay đổi"
+        cancelText="Hủy"
+        destroyOnHidden
+      >
+        <Input.TextArea
+          rows={4}
+          value={editingNote?.content || ""}
+          onChange={(e) =>
+            setEditingNote((prev) => (prev ? { ...prev, content: e.target.value } : null))
+          }
+          placeholder="Nhập nội dung ghi chú..."
+        />
+      </Modal>
     </PageContainer>
   );
 }

@@ -1,7 +1,7 @@
 import { LockOutlined, MailOutlined, UserOutlined } from "@ant-design/icons";
 import { Button, Form, Input, Typography, message } from "antd";
 import { useNavigate } from "react-router-dom";
-import { userService } from "../../../services/userService";
+import { userService } from "../../admin/services/userService";
 import { useState } from "react";
 
 const { Title, Paragraph, Link, Text } = Typography;

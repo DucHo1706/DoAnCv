@@ -6,45 +6,10 @@ import {
 } from "@ant-design/icons";
 import { Layout, Space, Typography } from "antd";
 import { Link, Outlet } from "react-router-dom";
+import { AiCoreIcon } from "../components/common/AiCoreIcon";
 
 const { Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
-
-// A modern, clean hexagonal geometric prism SVG icon that fits professional SaaS branding
-const AiCoreIcon = ({ size = 32 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="saasGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#2563EB" />
-        <stop offset="50%" stopColor="#3B82F6" />
-        <stop offset="100%" stopColor="#10B981" />
-      </linearGradient>
-    </defs>
-    {/* Outer hexagonal outline */}
-    <path
-      d="M12 2.5L4 7v10l8 4.5 8-4.5V7l-8-4.5z"
-      stroke="url(#saasGrad)"
-      strokeWidth="2"
-      strokeLinejoin="round"
-      fill="none"
-    />
-    {/* Inner decorative delta shape */}
-    <path
-      d="M12 7.5L7.5 10v4l4.5 2.5 4.5-2.5v-4L12 7.5z"
-      fill="url(#saasGrad)"
-      opacity="0.15"
-    />
-    <path
-      d="M12 7.5L7.5 10v4l4.5 2.5 4.5-2.5v-4L12 7.5z"
-      stroke="url(#saasGrad)"
-      strokeWidth="1.5"
-      strokeLinejoin="round"
-      fill="none"
-    />
-    {/* Center core point */}
-    <circle cx="12" cy="12" r="2" fill="url(#saasGrad)" />
-  </svg>
-);
 
 function AuthLayout() {
   const authResponsiveStyles = `
@@ -257,8 +222,8 @@ function AuthLayout() {
               <Space align="start">
                 <CheckCircleFilled style={{ color: "#38BDF8", marginTop: 4 }} />
                 <Text style={{ color: "#94A3B8", fontSize: 13.5 }}>
-                  Giao diện base được thiết kế để dễ mở rộng cho recruiter, candidate và admin ở các
-                  bước tiếp theo.
+                  Nền tảng tuyển dụng tích hợp AI hỗ trợ sàng lọc CV theo tiêu chí có bằng chứng,
+                  quản lý chiến dịch và phỏng vấn trên một hệ thống thống nhất.
                 </Text>
               </Space>
             </div>

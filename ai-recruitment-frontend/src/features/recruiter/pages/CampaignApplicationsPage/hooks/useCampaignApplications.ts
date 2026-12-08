@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { message } from "antd";
 import dayjs from "dayjs";
 import { recruitmentService, type ApplicationDto } from "../../../services/recruitmentService";
-import { jobService, type JobDto } from "../../../../jobs/services/jobService";
+import { jobService, type JobDto } from "../../../services/jobService";
 import {
   candidateComparisonService,
   getCandidateComparisonErrorMessage,
@@ -11,7 +11,7 @@ import {
   type CandidateCriterionDefinition,
   type CandidateRankingItem,
   type CandidateRankingSortType,
-} from "../../../../../services/candidateComparisonService";
+} from "../../../services/candidateComparisonService";
 import { removeVietnameseTones } from "../../../../../utils/exportUtils";
 import { useRealtimeResourceRefresh } from "../../../../../hooks/useRealtimeRefresh";
 

@@ -11,11 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from services.doc_parser_service import extract_document_from_file
-from services.section_segmentation_service import segment_cv_sections
-from services.timeline_service import extract_experience_timeline
-from nlp_processor import extract_information
-from services.scoring_service import is_document_a_resume
+from services.extraction.doc_parser_service import extract_document_from_file
+from services.extraction.section_segmentation_service import segment_cv_sections
+from services.extraction.timeline_service import extract_experience_timeline
+from services.extraction.nlp_processor import extract_information
+from services.scoring.scoring_service import is_document_a_resume
 
 CORPUS = ROOT / "test_data" / "cv_layout_corpus"
 REPORT_JSON = CORPUS / "audit_results.json"

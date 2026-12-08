@@ -2,7 +2,7 @@ import { useState } from "react";
 import { MailOutlined, SendOutlined, LockOutlined, SafetyCertificateOutlined, ArrowLeftOutlined } from "@ant-design/icons";
 import { Button, Form, Input, Typography, message } from "antd";
 import { useNavigate } from "react-router-dom";
-import axiosClient from "../../../services/axiosClient";
+import axiosClient from "../../../core/api/axiosClient";
 
 const { Title, Paragraph, Text } = Typography;
 

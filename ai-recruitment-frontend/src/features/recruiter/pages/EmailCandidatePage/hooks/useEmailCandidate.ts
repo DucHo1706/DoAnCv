@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { message, Modal, Upload } from "antd";
 import type { UploadFile, UploadProps } from "antd";
-import { recruitmentService } from "../../../../../services/recruitmentService";
+import { recruitmentService } from "../../../services/recruitmentService";
 import dayjs from "dayjs";
 
 export type TalentPoolEmailState = {

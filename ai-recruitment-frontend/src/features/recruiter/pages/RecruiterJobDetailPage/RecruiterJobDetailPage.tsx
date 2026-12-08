@@ -1,5 +1,4 @@
 import {
-  ArrowLeftOutlined,
   CalendarOutlined,
   DollarOutlined,
   UsergroupAddOutlined,
@@ -11,7 +10,6 @@ import {
   StarOutlined,
   UserOutlined,
   ClockCircleOutlined,
-  CopyOutlined,
 } from "@ant-design/icons";
 import {
   Button,
@@ -31,6 +29,7 @@ import {
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
+import JobDetailActionBar from "./components/JobDetailActionBar";
 import { jobService } from "../../services/jobService";
 import type { JobReviewResponse } from "../../services/jobService";
 import { appTheme } from "../../../../constants/theme";
@@ -57,7 +56,40 @@ export default function RecruiterJobDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
   const [jobDetail, setJobDetail] = useState<JobReviewResponse | null>(null);
+
+  const handleToggleStatus = async () => {
+    if (!id) return;
+    try {
+      setActionLoading(true);
+      await jobService.toggleJobStatus(id);
+      message.success("Đã cập nhật trạng thái hiển thị của tin tuyển dụng.");
+      await fetchJobDetail();
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || "Không thể thay đổi trạng thái tin tuyển dụng.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCloneJob = async () => {
+    if (!id) return;
+    try {
+      setActionLoading(true);
+      const res = await jobService.cloneJob(id);
+      message.success(res?.message || "Đã nhân bản tin tuyển dụng sang trạng thái chờ duyệt.");
+      if (res?.jobId) {
+        navigate(`/recruiter/jobs/${res.jobId}/edit`);
+      } else {
+        navigate("/recruiter/jobs");
+      }
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || "Không thể nhân bản tin tuyển dụng.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const fetchJobDetail = async () => {
     if (!id) return;
@@ -106,34 +138,18 @@ export default function RecruiterJobDetailPage() {
 
   return (
     <PageContainer title="Chi tiết tin tuyển dụng">
-      <div
-        style={{
-          marginBottom: 16,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <Button
-          icon={<ArrowLeftOutlined />}
-          onClick={() => navigate("/recruiter/jobs")}
-          style={{ borderRadius: 8 }}
-        >
-          Quay lại danh sách
-        </Button>
-        {isExpired && id && (
-          <Button
-            type="primary"
-            icon={<CopyOutlined />}
-            onClick={() => navigate(`/recruiter/jobs/${id}/repost`)}
-            style={{ borderRadius: 8 }}
-          >
-            Đăng lại tin này
-          </Button>
-        )}
-      </div>
+      <JobDetailActionBar
+        jobId={id}
+        lifecycleStatus={lifecycleStatus}
+        isExpired={isExpired}
+        actionLoading={actionLoading}
+        onBack={() => navigate("/recruiter/jobs")}
+        onViewApplications={() => id && navigate(`/recruiter/applications/${id}`)}
+        onEdit={() => id && navigate(`/recruiter/jobs/${id}/edit`)}
+        onToggleStatus={handleToggleStatus}
+        onClone={handleCloneJob}
+        onRepost={() => id && navigate(`/recruiter/jobs/${id}/repost`)}
+      />
       {/* Top Header Card */}
       {/* Top Header Card */}
       <Card

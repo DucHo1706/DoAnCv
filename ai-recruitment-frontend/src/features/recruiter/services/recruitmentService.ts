@@ -1,4 +1,4 @@
-import axiosClient from "../../../services/axiosClient";
+import axiosClient from "../../../core/api/axiosClient";
 
 export interface SendCandidateEmailRequest {
   applicationId?: string;
@@ -53,12 +53,24 @@ export interface CriteriaResultDto {
   needsVerification?: boolean;
 }
 
+export interface ApplicationStatusHistoryDto {
+  id?: string;
+  fromStatus?: string | null;
+  toStatus?: string;
+  changedAtUtc?: string;
+  changedByAccountId?: string | null;
+  changedByEmail?: string | null;
+  source?: string | null;
+}
+
 export interface ApplicationDto {
   id: string;
   jobId: string;
   jobTitle: string;
   candidateName: string;
   email: string;
+  suggestedToEmail?: string;
+  suggestedCcEmail?: string;
   phone: string;
   cvUrl: string;
   aiScore: number;
@@ -78,10 +90,18 @@ export interface ApplicationDto {
   major?: string;
   university?: string;
   yearsOfExperience?: number | null;
+  statusHistory?: ApplicationStatusHistoryDto[];
 }
 
 export interface RejectApplicationRequest {
   reasonType: string;
+  note?: string;
+}
+
+export interface BulkUpdateApplicationStatusRequest {
+  applicationIds: string[];
+  status: string;
+  reasonType?: string;
   note?: string;
 }
 
@@ -117,6 +137,16 @@ export const recruitmentService = {
       request
     );
 
+    return response.data;
+  },
+
+  async bulkUpdateApplicationStatus(request: BulkUpdateApplicationStatusRequest) {
+    const response = await axiosClient.post("/Recruitment/applications/bulk-status", request);
+    return response.data;
+  },
+
+  async retryAiEvaluation(applicationId: string) {
+    const response = await axiosClient.post(`/Recruitment/applications/${applicationId}/retry-ai`);
     return response.data;
   },
 

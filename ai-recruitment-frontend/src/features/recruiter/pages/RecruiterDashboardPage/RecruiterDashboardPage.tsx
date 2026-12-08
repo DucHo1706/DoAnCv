@@ -1,7 +1,17 @@
 import { useEffect, useState } from "react";
-import { EyeOutlined, RiseOutlined, TeamOutlined, UserAddOutlined, ClockCircleOutlined } from "@ant-design/icons";
-import { Card, Col, Row, Spin, Statistic } from "antd";
+import {
+  ClockCircleOutlined,
+  EyeOutlined,
+  FileTextOutlined,
+  FilterOutlined,
+  ReloadOutlined,
+  RiseOutlined,
+  TeamOutlined,
+  UserAddOutlined,
+} from "@ant-design/icons";
+import { Badge, Button, Card, Col, Row, Skeleton, Space, Typography } from "antd";
 import PageContainer from "../../../../components/common/PageContainer";
+import StatCard from "../../../../components/common/StatCard";
 import { useRecruiterDashboard } from "./hooks/useRecruiterDashboard";
 import { appTheme } from "../../../../constants/theme";
 
@@ -14,7 +24,17 @@ import AutoSliderAnalytics from "./components/AutoSliderAnalytics";
 import ApplicationTrendChart from "./components/ApplicationTrendChart";
 import UpcomingInterviewsWidget from "./components/UpcomingInterviewsWidget";
 
+const { Text } = Typography;
+
+const flatCardStyle: React.CSSProperties = {
+  borderRadius: appTheme.radius.md,
+  boxShadow: appTheme.shadow.card,
+  border: `1px solid ${appTheme.colors.border}`,
+  background: appTheme.colors.surface,
+};
+
 export default function RecruiterDashboardPage() {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedPosition, setSelectedPosition] = useState<string | null>(null);
   const [selectedJobLevel, setSelectedJobLevel] = useState<string | null>(null);
@@ -34,7 +54,6 @@ export default function RecruiterDashboardPage() {
     handleCarouselDotClick,
     handleCarouselAfterChange,
     getFitScoreColor,
-    getAverageFitScoreColor,
     carouselTitles,
     getTopSkillData,
     getFitScoreColumnColor,
@@ -53,36 +72,38 @@ export default function RecruiterDashboardPage() {
     new Map(
       stats.jobOptions
         .filter((job) => job.categoryId)
-        .map((job) => [job.categoryId as string, { value: job.categoryId as string, label: job.categoryName || "Lĩnh vực khác" }])
+        .map((job) => [
+          job.categoryId as string,
+          { value: job.categoryId as string, label: job.categoryName || "Lĩnh vực khác" },
+        ])
     ).values()
   );
 
-  // Các bộ lọc chiều (lĩnh vực/vị trí/cấp bậc/chi nhánh) phải cùng một ngữ
-  // cảnh với tin tuyển dụng. Chỉ hiển thị những tin còn phù hợp để HR không
-  // chọn một tổ hợp chắc chắn trả về "Không có dữ liệu".
-  const filteredJobOptions = stats.jobOptions.filter((job) =>
-    (!selectedCategory || job.categoryId === selectedCategory) &&
-    (!selectedPosition || job.positionId === selectedPosition) &&
-    (!selectedJobLevel || job.jobLevelId === selectedJobLevel) &&
-    (!selectedBranch || job.branchId === selectedBranch)
+  const filteredJobOptions = stats.jobOptions.filter(
+    (job) =>
+      (!selectedCategory || job.categoryId === selectedCategory) &&
+      (!selectedPosition || job.positionId === selectedPosition) &&
+      (!selectedJobLevel || job.jobLevelId === selectedJobLevel) &&
+      (!selectedBranch || job.branchId === selectedBranch)
   );
 
-  // Các option phụ thuộc phải lấy từ chính các tin tuyển dụng đang có,
-  // tránh hiển thị toàn bộ vị trí của hệ thống khi HR đã chọn một lĩnh vực.
-  const jobsForPositionOptions = stats.jobOptions.filter((job) =>
-    (!selectedCategory || job.categoryId === selectedCategory) &&
-    (!selectedJobLevel || job.jobLevelId === selectedJobLevel) &&
-    (!selectedBranch || job.branchId === selectedBranch)
+  const jobsForPositionOptions = stats.jobOptions.filter(
+    (job) =>
+      (!selectedCategory || job.categoryId === selectedCategory) &&
+      (!selectedJobLevel || job.jobLevelId === selectedJobLevel) &&
+      (!selectedBranch || job.branchId === selectedBranch)
   );
-  const jobsForLevelOptions = stats.jobOptions.filter((job) =>
-    (!selectedCategory || job.categoryId === selectedCategory) &&
-    (!selectedPosition || job.positionId === selectedPosition) &&
-    (!selectedBranch || job.branchId === selectedBranch)
+  const jobsForLevelOptions = stats.jobOptions.filter(
+    (job) =>
+      (!selectedCategory || job.categoryId === selectedCategory) &&
+      (!selectedPosition || job.positionId === selectedPosition) &&
+      (!selectedBranch || job.branchId === selectedBranch)
   );
-  const jobsForBranchOptions = stats.jobOptions.filter((job) =>
-    (!selectedCategory || job.categoryId === selectedCategory) &&
-    (!selectedPosition || job.positionId === selectedPosition) &&
-    (!selectedJobLevel || job.jobLevelId === selectedJobLevel)
+  const jobsForBranchOptions = stats.jobOptions.filter(
+    (job) =>
+      (!selectedCategory || job.categoryId === selectedCategory) &&
+      (!selectedPosition || job.positionId === selectedPosition) &&
+      (!selectedJobLevel || job.jobLevelId === selectedJobLevel)
   );
 
   const positionOptionIds = new Set(jobsForPositionOptions.map((job) => job.positionId).filter(Boolean));
@@ -120,8 +141,7 @@ export default function RecruiterDashboardPage() {
   };
 
   const handleCategoryChange = (value: string | undefined) => {
-    const nextValue = value || null;
-    setSelectedCategory(nextValue);
+    setSelectedCategory(value || null);
     setSelectedPosition(null);
     setSelectedJobLevel(null);
     setSelectedBranch(null);
@@ -131,28 +151,40 @@ export default function RecruiterDashboardPage() {
   const handlePositionChange = (value?: string) => {
     const nextValue = value || null;
     setSelectedPosition(nextValue);
-    clearSelectedJobWhenIncompatible({ categoryId: selectedCategory, positionId: nextValue, jobLevelId: selectedJobLevel, branchId: selectedBranch });
+    clearSelectedJobWhenIncompatible({
+      categoryId: selectedCategory,
+      positionId: nextValue,
+      jobLevelId: selectedJobLevel,
+      branchId: selectedBranch,
+    });
   };
 
   const handleJobLevelChange = (value?: string) => {
     const nextValue = value || null;
     setSelectedJobLevel(nextValue);
-    clearSelectedJobWhenIncompatible({ categoryId: selectedCategory, positionId: selectedPosition, jobLevelId: nextValue, branchId: selectedBranch });
+    clearSelectedJobWhenIncompatible({
+      categoryId: selectedCategory,
+      positionId: selectedPosition,
+      jobLevelId: nextValue,
+      branchId: selectedBranch,
+    });
   };
 
   const handleBranchChange = (value?: string) => {
     const nextValue = value || null;
     setSelectedBranch(nextValue);
-    clearSelectedJobWhenIncompatible({ categoryId: selectedCategory, positionId: selectedPosition, jobLevelId: selectedJobLevel, branchId: nextValue });
+    clearSelectedJobWhenIncompatible({
+      categoryId: selectedCategory,
+      positionId: selectedPosition,
+      jobLevelId: selectedJobLevel,
+      branchId: nextValue,
+    });
   };
 
   const handleJobChange = (value?: number | string) => {
     const nextJobId = value == null ? null : String(value);
     setSelectedJob(nextJobId);
     if (!nextJobId) return;
-
-    // Chọn tin là một thao tác tra cứu cụ thể: tự đồng bộ các chiều lọc theo
-    // metadata của tin, kể cả tin đã đóng để HR vẫn xem được lịch sử.
     const job = stats.jobOptions.find((item) => String(item.jobId) === nextJobId);
     if (!job) return;
     setSelectedCategory(job.categoryId || null);
@@ -161,12 +193,50 @@ export default function RecruiterDashboardPage() {
     setSelectedBranch(job.branchId || null);
   };
 
-  const quickMetrics = stats.quickMetrics as any;
+  const activeFilterCount = [
+    selectedCategory,
+    selectedPosition,
+    selectedJobLevel,
+    selectedBranch,
+    selectedJob,
+  ].filter(Boolean).length;
+
+  const handleResetFilters = () => {
+    setSelectedCategory(null);
+    setSelectedPosition(null);
+    setSelectedJobLevel(null);
+    setSelectedBranch(null);
+    setSelectedJob(null);
+  };
+
+  const qm = stats.quickMetrics;
 
   return (
-    <PageContainer title="Tổng quan tuyển dụng">
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col span={24}>
+    <PageContainer
+      title="Tổng quan tuyển dụng"
+      subtitle="Theo dõi hiệu quả chiến dịch, chất lượng ứng viên AI và lịch phỏng vấn sắp tới"
+      extra={
+        <Space size={8} wrap>
+          <Badge count={activeFilterCount} size="small" offset={[-4, 4]}>
+            <Button
+              type={filtersOpen || activeFilterCount > 0 ? "primary" : "default"}
+              ghost={filtersOpen || activeFilterCount > 0}
+              icon={<FilterOutlined />}
+              onClick={() => setFiltersOpen((prev) => !prev)}
+            >
+              Bộ lọc
+            </Button>
+          </Badge>
+          {activeFilterCount > 0 && (
+            <Button icon={<ReloadOutlined />} onClick={handleResetFilters}>
+              Đặt lại
+            </Button>
+          )}
+        </Space>
+      }
+    >
+      {filtersOpen && (
+        <div style={{ marginBottom: 20 }}>
           <DashboardFilterBar
             selectedCategory={selectedCategory}
             categories={categories}
@@ -187,54 +257,117 @@ export default function RecruiterDashboardPage() {
             selectedTimeRange={selectedTimeRange}
             handleTimeRangeChange={setSelectedTimeRange}
           />
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 16, height: "100%", width: "100%", boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }} bodyStyle={{ padding: 16 }}>
-            <Statistic title="Tổng số CV đã nhận" value={stats.quickMetrics.totalApplications} valueStyle={{ fontSize: 22, fontWeight: 700, lineHeight: 1.1 }} prefix={<TeamOutlined style={{ color: "#2563EB" }} />} />
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 16, height: "100%", width: "100%", boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }} bodyStyle={{ padding: 16 }}>
-            <Statistic title="CV mới chưa đọc" value={stats.quickMetrics.newApplications} valueStyle={{ fontSize: 22, fontWeight: 700, lineHeight: 1.1 }} prefix={<UserAddOutlined style={{ color: "#EF4444" }} />} />
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 16, height: "100%", width: "100%", boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }} bodyStyle={{ padding: 16 }}>
-            <Statistic title="Điểm phù hợp trung bình" value={stats.quickMetrics.averageFitScore} precision={1} suffix="/100" valueStyle={{ fontSize: 22, fontWeight: 700, lineHeight: 1.1, color: getAverageFitScoreColor(stats.quickMetrics.averageFitScore) }} prefix={<RiseOutlined />} />
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card style={{ borderRadius: 16, height: "100%", width: "100%", boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }} bodyStyle={{ padding: 16 }}>
-            <Statistic title="Thời gian đến lịch phỏng vấn TB" value={quickMetrics.avgTimeToHireDays || 0} precision={1} suffix=" ngày" valueStyle={{ fontSize: 22, fontWeight: 700, lineHeight: 1.1, color: "#D97706" }} prefix={<ClockCircleOutlined style={{ color: "#F59E0B" }} />} />
-          </Card>
-        </Col>
-
-        <Col span={24}>
-          <Card title="Hoạt động nhanh" style={{ borderRadius: 16, boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }} bodyStyle={{ padding: 16 }}>
-            <Row gutter={[16, 16]}>
-              <Col xs={12} lg={6}><Statistic title="CV nhận hôm nay" value={stats.quickMetrics.applicationsToday} prefix={<UserAddOutlined style={{ color: "#2563EB" }} />} /></Col>
-              <Col xs={12} lg={6}><Statistic title="Chuyển trạng thái hôm nay" value={stats.quickMetrics.statusChangesToday} prefix={<RiseOutlined style={{ color: "#10B981" }} />} /></Col>
-              <Col xs={12} lg={6}><Statistic title="Tổng lượt xem tin" value={quickMetrics.totalViews || 0} prefix={<EyeOutlined style={{ color: "#7C3AED" }} />} /></Col>
-              <Col xs={12} lg={6}><Statistic title="Tỷ lệ ứng tuyển" value={quickMetrics.applicationRate || 0} precision={1} suffix="%" valueStyle={{ color: "#10B981" }} /></Col>
-            </Row>
-          </Card>
-        </Col>
-      </Row>
+        </div>
+      )}
 
       {loading ? (
-        <div style={{ textAlign: "center", padding: "50px 0" }}>
-          <Spin size="large" tip="Đang truy xuất dữ liệu CV..." />
-        </div>
+        <>
+          <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+            {[0, 1, 2, 3].map((idx) => (
+              <Col xs={24} sm={12} lg={6} key={idx}>
+                <Card style={flatCardStyle} styles={{ body: { padding: 20 } }}>
+                  <Skeleton active paragraph={{ rows: 2 }} />
+                </Card>
+              </Col>
+            ))}
+          </Row>
+          <Row gutter={[16, 16]}>
+            <Col xs={24} lg={14}>
+              <Card style={flatCardStyle} styles={{ body: { padding: 20 } }}>
+                <Skeleton active paragraph={{ rows: 6 }} />
+              </Card>
+            </Col>
+            <Col xs={24} lg={10}>
+              <Card style={flatCardStyle} styles={{ body: { padding: 20 } }}>
+                <Skeleton active paragraph={{ rows: 6 }} />
+              </Card>
+            </Col>
+          </Row>
+        </>
       ) : (
         <>
+          {/* Hàng 1: 4 KPI Cards phẳng */}
+          <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+            <Col xs={24} sm={12} lg={6}>
+              <StatCard
+                title="Tổng CV đã nhận"
+                value={qm.totalApplications}
+                subtitle={`${qm.newApplications} CV mới chưa đọc · +${qm.applicationsToday} hôm nay`}
+                icon={<TeamOutlined />}
+                accent="primary"
+                index={0}
+              />
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <StatCard
+                title="Tin đang tuyển"
+                value={qm.activeJobs ?? 0}
+                subtitle={`Tổng ${qm.totalJobs} · ${qm.pendingJobs ?? 0} chờ duyệt · ${qm.closedJobs ?? 0} đã đóng`}
+                icon={<FileTextOutlined />}
+                accent="success"
+                index={1}
+              />
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <StatCard
+                title="Điểm phù hợp TB"
+                value={`${Number(qm.averageFitScore || 0).toFixed(1)}/100`}
+                subtitle={`Tỷ lệ ứng tuyển ${Number(qm.applicationRate || 0).toFixed(1)}%`}
+                icon={<RiseOutlined />}
+                accent="info"
+                index={2}
+              />
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <StatCard
+                title="Thời gian tới PV TB"
+                value={`${Number(qm.avgTimeToHireDays || 0).toFixed(1)} ngày`}
+                subtitle={`${qm.totalViews ?? 0} lượt xem · ${qm.statusChangesToday} đổi trạng thái hôm nay`}
+                icon={<ClockCircleOutlined />}
+                accent="warning"
+                index={3}
+              />
+            </Col>
+          </Row>
+
+          {/* Mini metric strip */}
+          <Card style={{ marginBottom: 20, ...flatCardStyle }} styles={{ body: { padding: "12px 20px" } }}>
+            <Row gutter={[16, 12]} align="middle">
+              <Col xs={12} sm={6}>
+                <Space size={8}>
+                  <UserAddOutlined style={{ color: appTheme.colors.primary }} />
+                  <Text type="secondary" style={{ fontSize: 13 }}>CV hôm nay:</Text>
+                  <Text strong className="tabular-nums">{qm.applicationsToday}</Text>
+                </Space>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Space size={8}>
+                  <RiseOutlined style={{ color: appTheme.colors.success }} />
+                  <Text type="secondary" style={{ fontSize: 13 }}>Đổi trạng thái:</Text>
+                  <Text strong className="tabular-nums">{qm.statusChangesToday}</Text>
+                </Space>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Space size={8}>
+                  <EyeOutlined style={{ color: appTheme.colors.info }} />
+                  <Text type="secondary" style={{ fontSize: 13 }}>Lượt xem tin:</Text>
+                  <Text strong className="tabular-nums">{qm.totalViews ?? 0}</Text>
+                </Space>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Space size={8}>
+                  <FileTextOutlined style={{ color: appTheme.colors.error }} />
+                  <Text type="secondary" style={{ fontSize: 13 }}>Tin bị từ chối:</Text>
+                  <Text strong className="tabular-nums">{qm.rejectedJobs ?? 0}</Text>
+                </Space>
+              </Col>
+            </Row>
+          </Card>
+
           <RecruitmentPipelineFunnel funnel={(stats as any).funnel} />
 
           {/* Application Trend & Upcoming Interviews Row */}
-          <Row gutter={[24, 24]} style={{ marginBottom: 24 }}>
+          <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
             <Col xs={24} lg={14}>
               <ApplicationTrendChart trendData={(stats as any).applicationTrend || []} />
             </Col>
@@ -243,24 +376,35 @@ export default function RecruiterDashboardPage() {
             </Col>
           </Row>
 
-          <Row gutter={[24, 24]}>
+          <Row gutter={[16, 16]}>
             <Col xs={24} lg={12}>
-              <Card title="Top năng lực nổi bật trong tập ứng viên" style={{ borderRadius: 16, boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }}>
+              <Card title="Top năng lực nổi bật trong tập ứng viên" style={flatCardStyle}>
                 <SkillHorizontalBarChart topSkillData={getTopSkillData()} />
               </Card>
             </Col>
 
             <Col xs={24} lg={12}>
-              <Card title="Phân bố điểm phù hợp của ứng viên" style={{ borderRadius: 16, boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }}>
-                <FitScoreDistributionChart distributionData={stats.fitScoreDistribution || []} getFitScoreColumnColor={getFitScoreColumnColor} />
+              <Card title="Phân bố điểm phù hợp của ứng viên" style={flatCardStyle}>
+                <FitScoreDistributionChart
+                  distributionData={stats.fitScoreDistribution || []}
+                  getFitScoreColumnColor={getFitScoreColumnColor}
+                />
               </Card>
             </Col>
           </Row>
 
-          <Row gutter={[24, 24]} style={{ marginTop: 24 }}>
+          <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
             <Col xs={24} lg={10}>
-              <Card title="Top 5 Ứng viên tiềm năng nhất" style={{ borderRadius: 16, height: 400, boxShadow: appTheme.shadow.card, border: `1px solid ${appTheme.colors.border}` }} bodyStyle={{ padding: "12px 14px", height: 344, overflow: "hidden" }}>
-                <TopCandidateLeaderboard topCandidates={stats.topCandidates || []} getFitScoreColor={getFitScoreColor} truncateText={truncateText} />
+              <Card
+                title="Top 5 Ứng viên tiềm năng nhất"
+                style={{ height: 400, ...flatCardStyle }}
+                styles={{ body: { padding: "12px 14px", height: 344, overflow: "hidden" } }}
+              >
+                <TopCandidateLeaderboard
+                  topCandidates={stats.topCandidates || []}
+                  getFitScoreColor={getFitScoreColor}
+                  truncateText={truncateText}
+                />
               </Card>
             </Col>
 

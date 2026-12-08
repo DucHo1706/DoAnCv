@@ -1,1643 +1,447 @@
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Col, Row, Space, Tag, Typography } from "antd";
 import {
-  Card,
-  Tabs,
-  Table,
-  Tag,
-  Space,
-  Button,
-  Modal,
-  Form,
-  Input,
-  InputNumber,
-  message,
-  Typography,
-  Popconfirm,
-  TreeSelect,
-  Row,
-  Col,
-  Select,
-  Badge,
-  Tooltip,
-} from "antd";
-import {
-  EnvironmentOutlined,
+  ApartmentOutlined,
   AppstoreOutlined,
+  ArrowRightOutlined,
+  EnvironmentOutlined,
+  InfoCircleOutlined,
   OrderedListOutlined,
   SolutionOutlined,
-  PlusOutlined,
-  EditOutlined,
-  LockOutlined,
-  UnlockOutlined,
-  SearchOutlined,
-  ApartmentOutlined,
-  DownloadOutlined,
-  FilterOutlined,
-  CheckCircleFilled,
-  CloseCircleFilled,
-  FolderOutlined,
-  FileTextOutlined,
-  ReloadOutlined,
-  SortAscendingOutlined,
+  TagsOutlined,
 } from "@ant-design/icons";
 import { useSearchParams } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
-import axiosClient from "../../../../services/axiosClient";
-import { branchService } from "../../../../services/jobService";
+import StatCard from "../../../../components/common/StatCard";
 import { appTheme } from "../../../../constants/theme";
-import { exportToCsv } from "../../../../utils/exportUtils";
+import axiosClient from "../../../../core/api/axiosClient";
 import { useRealtimeResourceRefresh } from "../../../../hooks/useRealtimeRefresh";
+import { CategoryTab } from "./components/CategoryTab";
+import { JobPositionTab } from "./components/JobPositionTab";
+import { JobLevelTab } from "./components/JobLevelTab";
+import { BranchTab } from "./components/BranchTab";
+import { CriterionGroupTab } from "./components/CriterionGroupTab";
+import { SkillTaxonomyTab } from "./components/SkillTaxonomyTab";
 
-const { Text } = Typography;
+const { Text, Title } = Typography;
 
-function getApiErrorMessage(error: any, fallback = "Thao tác thất bại!") {
-  const data = error?.response?.data;
+type SectionKey =
+  | "branches"
+  | "categories"
+  | "job-positions"
+  | "job-levels"
+  | "criterion-groups"
+  | "skills";
 
-  if (typeof data === "string" && data.trim()) {
-    return data.trim();
-  }
+interface NavSectionItem {
+  key: SectionKey;
+  group: "company" | "ai";
+  step?: string;
+  label: string;
+  shortDesc: string;
+  usageHint: string;
+  icon: ReactNode;
+}
 
-  if (typeof data?.message === "string" && data.message.trim()) {
-    return data.message.trim();
-  }
+const SECTIONS: NavSectionItem[] = [
+  {
+    key: "branches",
+    group: "company",
+    step: "1",
+    label: "Chi nhánh làm việc",
+    shortDesc: "Khu vực / văn phòng công ty",
+    usageHint: "HR chọn chi nhánh làm việc khi đăng tin và Admin phân quyền chi nhánh cho từng HR.",
+    icon: <EnvironmentOutlined />,
+  },
+  {
+    key: "categories",
+    group: "company",
+    step: "2",
+    label: "Lĩnh vực & Chuyên ngành",
+    shortDesc: "Nhóm ngành lớn → chuyên ngành",
+    usageHint: "Cấu trúc cây 2 tầng giúp phân loại tin tuyển dụng và tự động điền khi HR chọn Vị trí.",
+    icon: <AppstoreOutlined />,
+  },
+  {
+    key: "job-positions",
+    group: "company",
+    step: "3",
+    label: "Vị trí công việc",
+    shortDesc: "Chức danh chuẩn toàn công ty",
+    usageHint: "Danh mục vị trí chuẩn dùng chung toàn công ty để AI chấm điểm và thống kê Dashboard.",
+    icon: <SolutionOutlined />,
+  },
+  {
+    key: "job-levels",
+    group: "company",
+    step: "4",
+    label: "Cấp bậc (Level)",
+    shortDesc: "Thang cấp bậc từ Intern → Manager",
+    usageHint: "Hiển thị dạng chọn nhanh theo nhóm (Chuyên môn cá nhân / Quản lý) trong form tạo tin của HR.",
+    icon: <OrderedListOutlined />,
+  },
+  {
+    key: "criterion-groups",
+    group: "ai",
+    step: "5",
+    label: "Nhóm tiêu chí đánh giá",
+    shortDesc: "Khung chia trọng số 100% JD",
+    usageHint: "Quy định cách AI bóc tách và chấm điểm từng tiêu chí khi HR thiết lập bảng tiêu chí tuyển dụng.",
+    icon: <ApartmentOutlined />,
+  },
+  {
+    key: "skills",
+    group: "ai",
+    step: "6",
+    label: "Từ điển kỹ năng AI",
+    shortDesc: "Kỹ năng chuẩn & hàng đợi AI học",
+    usageHint: "Duyệt kỹ năng mới AI phát hiện từ CV thực tế để huấn luyện mô hình Apriori & HUIM.",
+    icon: <TagsOutlined />,
+  },
+];
 
-  if (data?.errors && typeof data.errors === "object") {
-    const validationMessages = Object.values(data.errors)
-      .flatMap((value) => (Array.isArray(value) ? value : [value]))
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0);
-
-    if (validationMessages.length > 0) {
-      return validationMessages.join(" ");
-    }
-  }
-
-  if (!error?.response && typeof error?.message === "string" && error.message.trim()) {
-    return error.message.trim();
-  }
-
-  return fallback;
+interface CatalogCounts {
+  branches: number;
+  categories: number;
+  positions: number;
+  levels: number;
+  criterionGroups: number;
+  skills: number;
 }
 
 export default function OrganizationManagementPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTabKey = searchParams.get("tab") || "categories";
+  const rawTab = searchParams.get("tab") as SectionKey | null;
+  const activeKey: SectionKey = SECTIONS.some((s) => s.key === rawTab) ? (rawTab as SectionKey) : "categories";
 
-  const handleTabChange = (key: string) => {
+  const [counts, setCounts] = useState<CatalogCounts>({
+    branches: 0,
+    categories: 0,
+    positions: 0,
+    levels: 0,
+    criterionGroups: 0,
+    skills: 0,
+  });
+
+  const fetchCounts = async () => {
+    try {
+      const toLen = (res: any) => {
+        const d = res?.data;
+        if (Array.isArray(d)) return d.length;
+        if (Array.isArray(d?.items)) return d.items.length;
+        if (typeof d?.total === "number") return d.total;
+        if (Array.isArray(d?.$values)) return d.$values.length;
+        return 0;
+      };
+      const [br, ca, po, lv, cg, sk] = await Promise.all([
+        axiosClient.get("/Branches").catch(() => null),
+        axiosClient.get("/Categories").catch(() => null),
+        axiosClient.get("/JobPositions").catch(() => null),
+        axiosClient.get("/JobLevels").catch(() => null),
+        axiosClient.get("/CriterionGroups").catch(() => null),
+        axiosClient.get("/Skills/manage").catch(() => null),
+      ]);
+      setCounts({
+        branches: toLen(br),
+        categories: toLen(ca),
+        positions: toLen(po),
+        levels: toLen(lv),
+        criterionGroups: toLen(cg),
+        skills: toLen(sk),
+      });
+    } catch {
+      // Giữ nguyên số đếm nếu nền lỗi tạm thời
+    }
+  };
+
+  useEffect(() => {
+    void fetchCounts();
+  }, []);
+
+  useRealtimeResourceRefresh(
+    ["branches", "categories", "job-positions", "job-levels", "criterion-groups", "skills"],
+    fetchCounts,
+  );
+
+  const handleSelectSection = (key: SectionKey) => {
     setSearchParams({ tab: key });
   };
 
+  const activeSection = SECTIONS.find((s) => s.key === activeKey) || SECTIONS[1];
+
+  const getCountForKey = (key: SectionKey): number => {
+    if (key === "branches") return counts.branches;
+    if (key === "categories") return counts.categories;
+    if (key === "job-positions") return counts.positions;
+    if (key === "job-levels") return counts.levels;
+    if (key === "criterion-groups") return counts.criterionGroups;
+    return counts.skills;
+  };
+
+  const renderSectionContent = () => {
+    switch (activeKey) {
+      case "branches":
+        return <BranchTab />;
+      case "categories":
+        return <CategoryTab />;
+      case "job-positions":
+        return <JobPositionTab />;
+      case "job-levels":
+        return <JobLevelTab />;
+      case "criterion-groups":
+        return <CriterionGroupTab />;
+      case "skills":
+        return <SkillTaxonomyTab />;
+      default:
+        return <CategoryTab />;
+    }
+  };
+
+  const renderNavGroup = (title: string, items: NavSectionItem[]) => (
+    <div style={{ marginBottom: 20 }}>
+      <Text
+        style={{
+          display: "block",
+          fontSize: 11,
+          fontWeight: 700,
+          letterSpacing: "0.06em",
+          color: appTheme.colors.textMuted,
+          padding: "0 12px 8px",
+          textTransform: "uppercase",
+        }}
+      >
+        {title}
+      </Text>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {items.map((item) => {
+          const isActive = item.key === activeKey;
+          const count = getCountForKey(item.key);
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleSelectSection(item.key)}
+              style={{
+                width: "100%",
+                textAlign: "left",
+                border: isActive ? "1px solid #BFDBFE" : "1px solid transparent",
+                background: isActive ? "#EFF6FF" : "transparent",
+                borderRadius: appTheme.radius.sm,
+                padding: "10px 12px",
+                cursor: "pointer",
+                transition: "background 150ms cubic-bezier(0.16, 1, 0.3, 1)",
+                display: "flex",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
+                <span
+                  style={{
+                    color: isActive ? appTheme.colors.primary : appTheme.colors.textSecondary,
+                    fontSize: 16,
+                    marginTop: 2,
+                  }}
+                >
+                  {item.icon}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 13.5,
+                      fontWeight: isActive ? 700 : 600,
+                      color: isActive ? appTheme.colors.primary : appTheme.colors.textPrimary,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {item.step ? `${item.step}. ` : ""}
+                    {item.label}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: appTheme.colors.textSecondary,
+                      marginTop: 2,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {item.shortDesc}
+                  </div>
+                </div>
+              </div>
+              <Tag
+                color={isActive ? "blue" : "default"}
+                style={{
+                  margin: 0,
+                  borderRadius: appTheme.radius.sm,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  minWidth: 28,
+                  textAlign: "center",
+                }}
+              >
+                {count}
+              </Tag>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <PageContainer
-      title="Danh mục tuyển dụng"
+      title="Danh mục tuyển dụng & Cấu hình AI"
+      subtitle="Thiết lập cơ cấu tuyển dụng chuẩn toàn công ty cho HR và bộ tiêu chí / kỹ năng cho hệ thống AI."
     >
-      <Card
+      {/* KPI Strip đồng nhất khuôn với HR Dashboard / Chiến dịch */}
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={12} md={6}>
+          <div onClick={() => handleSelectSection("branches")} style={{ cursor: "pointer" }}>
+            <StatCard
+              title="Chi nhánh làm việc"
+              value={counts.branches}
+              subtitle="Khu vực / văn phòng"
+              icon={<EnvironmentOutlined />}
+              accent="primary"
+              index={0}
+            />
+          </div>
+        </Col>
+        <Col xs={12} md={6}>
+          <div onClick={() => handleSelectSection("categories")} style={{ cursor: "pointer" }}>
+            <StatCard
+              title="Lĩnh vực & Chuyên ngành"
+              value={counts.categories}
+              subtitle="Cây ngành nghề 2 tầng"
+              icon={<AppstoreOutlined />}
+              accent="info"
+              index={1}
+            />
+          </div>
+        </Col>
+        <Col xs={12} md={6}>
+          <div onClick={() => handleSelectSection("job-positions")} style={{ cursor: "pointer" }}>
+            <StatCard
+              title="Vị trí tuyển dụng"
+              value={counts.positions}
+              subtitle="Chức danh chuẩn hóa"
+              icon={<SolutionOutlined />}
+              accent="success"
+              index={2}
+            />
+          </div>
+        </Col>
+        <Col xs={12} md={6}>
+          <div onClick={() => handleSelectSection("job-levels")} style={{ cursor: "pointer" }}>
+            <StatCard
+              title="Cấp bậc (Level)"
+              value={counts.levels}
+              subtitle="Thang cấp bậc nội bộ"
+              icon={<OrderedListOutlined />}
+              accent="warning"
+              index={3}
+            />
+          </div>
+        </Col>
+      </Row>
+
+      {/* Thanh sơ đồ luồng 1 dòng giúp người mới nhìn là hiểu ngay */}
+      <div
         style={{
-          borderRadius: appTheme.radius.lg,
-          border: `1px solid ${appTheme.colors.border}`,
-          boxShadow: appTheme.shadow.card,
+          background: "#EFF6FF",
+          border: "1px solid #BFDBFE",
+          borderRadius: appTheme.radius.md,
+          padding: "10px 16px",
+          marginBottom: 16,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+          fontSize: 13,
+          color: "#1E3A8A",
         }}
-        bodyStyle={{ padding: "16px 24px 24px" }}
       >
-        <Tabs
-          activeKey={activeTabKey}
-          onChange={handleTabChange}
-          type="line"
-          size="large"
-          items={[
-            {
-              key: "categories",
-              label: (
-                <Space size={8}>
-                  <AppstoreOutlined style={{ color: appTheme.colors.accent }} />
-                  <span>Lĩnh vực ngành nghề</span>
+        <InfoCircleOutlined style={{ color: appTheme.colors.primary, fontSize: 16 }} />
+        <Text strong style={{ color: "#1E3A8A", fontSize: 13 }}>
+          Luồng vận hành:
+        </Text>
+        <Space size={6} wrap>
+          <Tag color="blue" style={{ margin: 0, borderRadius: 8 }}>1. Chi nhánh</Tag>
+          <ArrowRightOutlined style={{ fontSize: 11, color: "#60A5FA" }} />
+          <Tag color="blue" style={{ margin: 0, borderRadius: 8 }}>2. Lĩnh vực</Tag>
+          <ArrowRightOutlined style={{ fontSize: 11, color: "#60A5FA" }} />
+          <Tag color="blue" style={{ margin: 0, borderRadius: 8 }}>3. Vị trí + 4. Cấp bậc</Tag>
+          <ArrowRightOutlined style={{ fontSize: 11, color: "#60A5FA" }} />
+          <Tag color="green" style={{ margin: 0, borderRadius: 8, fontWeight: 600 }}>HR đăng tin</Tag>
+          <ArrowRightOutlined style={{ fontSize: 11, color: "#60A5FA" }} />
+          <Tag color="purple" style={{ margin: 0, borderRadius: 8 }}>5. Tiêu chí + 6. Kỹ năng AI</Tag>
+        </Space>
+      </div>
+
+      {/* Khối 2 cột Master–Detail theo chuẩn Surface Card Light Mode */}
+      <div
+        style={{
+          background: appTheme.colors.surface,
+          border: `1px solid ${appTheme.colors.border}`,
+          borderRadius: appTheme.radius.lg,
+          boxShadow: appTheme.shadow.card,
+          overflow: "hidden",
+        }}
+      >
+        <Row gutter={0}>
+          <Col
+            xs={24}
+            lg={6}
+            style={{
+              background: "#F8FAFC",
+              borderRight: `1px solid ${appTheme.colors.border}`,
+              padding: "20px 14px",
+            }}
+          >
+            {renderNavGroup(
+              "Cơ cấu tuyển dụng công ty",
+              SECTIONS.filter((s) => s.group === "company"),
+            )}
+            {renderNavGroup(
+              "Cấu hình lõi chấm điểm AI",
+              SECTIONS.filter((s) => s.group === "ai"),
+            )}
+          </Col>
+
+          <Col xs={24} lg={18} style={{ padding: "20px 24px", minWidth: 0, overflow: "hidden" }}>
+            <div
+              style={{
+                paddingBottom: 14,
+                marginBottom: 12,
+                borderBottom: `1px solid ${appTheme.colors.border}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
+              }}
+            >
+              <div>
+                <Space size={8} align="center">
+                  <span style={{ color: appTheme.colors.primary, fontSize: 18 }}>
+                    {activeSection.icon}
+                  </span>
+                  <Title level={4} style={{ margin: 0, color: appTheme.colors.textPrimary, fontSize: 18 }}>
+                    {activeSection.label}
+                  </Title>
                 </Space>
-              ),
-              children: <CategoryTab />,
-            },
-            {
-              key: "job-positions",
-              label: (
-                <Space size={8}>
-                  <SolutionOutlined style={{ color: appTheme.colors.success }} />
-                  <span>Vị trí công việc</span>
-                </Space>
-              ),
-              children: <JobPositionTab />,
-            },
-            {
-              key: "job-levels",
-              label: (
-                <Space size={8}>
-                  <OrderedListOutlined style={{ color: appTheme.colors.info }} />
-                  <span>Cấp bậc</span>
-                </Space>
-              ),
-              children: <JobLevelTab />,
-            },
-            {
-              key: "branches",
-              label: (
-                <Space size={8}>
-                  <EnvironmentOutlined style={{ color: appTheme.colors.primary }} />
-                  <span>Chi nhánh làm việc</span>
-                </Space>
-              ),
-              children: <BranchTab />,
-            },
-            {
-              key: "criterion-groups",
-              label: (
-                <Space size={8}>
-                  <ApartmentOutlined style={{ color: appTheme.colors.warning }} />
-                  <span>Nhóm tiêu chí</span>
-                </Space>
-              ),
-              children: <CriterionGroupTab />,
-            },
-          ]}
-        />
-      </Card>
+                <Text type="secondary" style={{ display: "block", fontSize: 13, marginTop: 4 }}>
+                  {activeSection.usageHint}
+                </Text>
+              </div>
+            </div>
+
+            {renderSectionContent()}
+          </Col>
+        </Row>
+      </div>
     </PageContainer>
-  );
-}
-
-function CriterionGroupTab() {
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [form] = Form.useForm();
-
-  const fetchItems = async () => {
-    setLoading(true);
-    try {
-      const response = await axiosClient.get("/CriterionGroups");
-      setItems(Array.isArray(response.data) ? response.data : response.data?.$values || []);
-    } catch (error) {
-      message.error(getApiErrorMessage(error, "Không tải được nhóm tiêu chí."));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchItems(); }, []);
-  useRealtimeResourceRefresh(["criterion-groups"], fetchItems);
-
-  const openCreate = () => {
-    setEditingItem(null);
-    form.resetFields();
-    form.setFieldsValue({ evaluationMode: "CUSTOM", displayOrder: items.length * 10 + 10 });
-    setIsModalOpen(true);
-  };
-
-  const openEdit = (item: any) => {
-    setEditingItem(item);
-    form.setFieldsValue(item);
-    setIsModalOpen(true);
-  };
-
-  const save = async () => {
-    try {
-      const values = await form.validateFields();
-      setSaving(true);
-      if (editingItem) await axiosClient.put(`/CriterionGroups/${editingItem.id}`, values);
-      else await axiosClient.post("/CriterionGroups", values);
-      message.success(editingItem ? "Đã cập nhật nhóm tiêu chí." : "Đã thêm nhóm tiêu chí.");
-      setIsModalOpen(false);
-      await fetchItems();
-    } catch (error: any) {
-      if (error?.errorFields) return;
-      message.error(getApiErrorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const toggleStatus = async (item: any) => {
-    try {
-      await axiosClient.put(`/CriterionGroups/${item.id}/toggle-status`);
-      message.success(item.isActive ? "Đã ẩn nhóm tiêu chí." : "Đã kích hoạt nhóm tiêu chí.");
-      await fetchItems();
-    } catch (error) {
-      message.error(getApiErrorMessage(error));
-    }
-  };
-
-  const modeLabels: Record<string, string> = {
-    SKILL: "Kỹ năng", TOTAL_EXPERIENCE: "Tổng kinh nghiệm",
-    SKILL_EXPERIENCE: "Kinh nghiệm theo kỹ năng", EDUCATION: "Học vấn",
-    CERTIFICATION: "Chứng chỉ", LANGUAGE: "Ngoại ngữ",
-    LOCATION_WORK_MODE: "Địa điểm / hình thức làm việc", CUSTOM: "Đánh giá theo bằng chứng",
-  };
-
-  return (
-    <>
-      <Space style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>Thêm nhóm tiêu chí</Button>
-      </Space>
-      <Table scroll={{ x: "max-content" }}
-        rowKey="id"
-        loading={loading}
-        dataSource={items}
-        pagination={false}
-        columns={[
-          { title: "Tên nhóm", dataIndex: "name" },
-          { title: "Cách hệ thống đánh giá", dataIndex: "evaluationMode", render: (value) => modeLabels[value] || value },
-          { title: "Mô tả", dataIndex: "description", render: (value) => value || "—" },
-          { title: "Trạng thái", dataIndex: "isActive", render: (value) => <Tag color={value ? "success" : "default"}>{value ? "Đang dùng" : "Đã ẩn"}</Tag> },
-          { title: "Thao tác", render: (_, item: any) => <Space><Button icon={<EditOutlined />} onClick={() => openEdit(item)}>Sửa</Button><Button onClick={() => toggleStatus(item)}>{item.isActive ? "Ẩn" : "Kích hoạt"}</Button></Space> },
-        ]}
-      />
-      <Modal title={editingItem ? "Sửa nhóm tiêu chí" : "Thêm nhóm tiêu chí"} open={isModalOpen} onOk={save} confirmLoading={saving} onCancel={() => setIsModalOpen(false)} okText="Lưu" cancelText="Hủy">
-        <Form form={form} layout="vertical">
-          <Form.Item name="name" label="Tên nhóm" rules={[{ required: true, whitespace: true, message: "Nhập tên nhóm tiêu chí" }]}><Input placeholder="Ví dụ: Kinh nghiệm quản lý dự án" /></Form.Item>
-          <Form.Item name="evaluationMode" label="Cách hệ thống đánh giá" rules={[{ required: true }]}>
-            <Select options={Object.entries(modeLabels).map(([value, label]) => ({ value, label }))} />
-          </Form.Item>
-          <Form.Item name="description" label="Mô tả cho HR"><Input.TextArea rows={3} placeholder="Giải thích khi nào nên chọn nhóm này" /></Form.Item>
-          <Form.Item name="displayOrder" label="Thứ tự hiển thị"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item>
-        </Form>
-      </Modal>
-    </>
-  );
-}
-
-/* ============================================================
-   TAB 1: CHI NHÁNH (Branches Table List with Multi-filters & Sort)
-   ============================================================ */
-function BranchTab() {
-  const [branches, setBranches] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<string>("name-asc");
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm();
-
-  const fetchBranches = async () => {
-    setLoading(true);
-    try {
-      const res = await branchService.getBranches();
-      const data = Array.isArray(res) ? res : (res as any)?.$values || [];
-      setBranches(data);
-    } catch (err) {
-      message.error("Không tải được danh sách Chi nhánh");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchBranches();
-  }, []);
-  useRealtimeResourceRefresh(["branches"], fetchBranches);
-
-  const isFiltered = searchText.trim() !== "" || statusFilter !== "all" || sortBy !== "name-asc";
-
-  const handleResetFilters = () => {
-    setSearchText("");
-    setStatusFilter("all");
-    setSortBy("name-asc");
-  };
-
-  const filteredBranches = useMemo(() => {
-    return branches
-      .filter((b) => {
-        const q = searchText.trim().toLowerCase();
-        const matchesSearch = !q || b.name.toLowerCase().includes(q);
-        const matchesStatus =
-          statusFilter === "all" ||
-          (statusFilter === "active" && b.isActive) ||
-          (statusFilter === "inactive" && !b.isActive);
-        return matchesSearch && matchesStatus;
-      })
-      .sort((a, b) => {
-        if (sortBy === "name-asc") return a.name.localeCompare(b.name);
-        if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-        if (sortBy === "status") return Number(b.isActive) - Number(a.isActive);
-        return 0;
-      });
-  }, [branches, searchText, statusFilter, sortBy]);
-
-  const handleOpenCreate = () => {
-    setEditingItem(null);
-    form.resetFields();
-    setIsModalOpen(true);
-  };
-
-  const handleOpenEdit = (record: any) => {
-    setEditingItem(record);
-    form.setFieldsValue({ name: record.name });
-    setIsModalOpen(true);
-  };
-
-  const handleSave = async () => {
-    try {
-      const values = await form.validateFields();
-      setSaving(true);
-
-      if (editingItem) {
-        await branchService.updateBranch(editingItem.id, { name: values.name });
-        message.success("Cập nhật Chi nhánh thành công!");
-      } else {
-        await branchService.createBranch({ name: values.name });
-        message.success("Thêm mới Chi nhánh thành công!");
-      }
-      setIsModalOpen(false);
-      fetchBranches();
-    } catch (err: any) {
-      message.error(getApiErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleToggleStatus = async (id: string) => {
-    try {
-      await branchService.toggleBranchStatus(id);
-      message.success("Cập nhật trạng thái Chi nhánh thành công");
-      fetchBranches();
-    } catch (err) {
-      message.error(getApiErrorMessage(err, "Lỗi khi thay đổi trạng thái chi nhánh!"));
-    }
-  };
-
-  const handleExportCsv = () => {
-    const headers = ["ID Chi Nhánh", "Tên Chi Nhánh", "Trạng Thái"];
-    const rows = filteredBranches.map((b) => [
-      b.id,
-      b.name,
-      b.isActive ? "Hoạt động" : "Đã khóa",
-    ]);
-    exportToCsv("Danh_Sach_Chi_Nhanh", headers, rows);
-    message.success("Đã xuất danh sách Chi nhánh ra file Excel (CSV)!");
-  };
-
-  const columns = [
-    {
-      title: "Tên Chi nhánh Làm việc",
-      dataIndex: "name",
-      key: "name",
-      sorter: (a: any, b: any) => a.name.localeCompare(b.name),
-      render: (text: string, record: any) => (
-        <Space>
-          <EnvironmentOutlined style={{ color: appTheme.colors.primary }} />
-          <Text strong style={{ color: record.isActive ? appTheme.colors.textPrimary : "#94A3B8" }}>
-            {text}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: "Trạng thái",
-      dataIndex: "isActive",
-      key: "isActive",
-      width: 150,
-      filters: [
-        { text: "Hoạt động", value: true },
-        { text: "Đã khóa", value: false },
-      ],
-      onFilter: (value: any, record: any) => record.isActive === value,
-      render: (isActive: boolean) =>
-        isActive ? (
-          <Tag color="success" style={{ borderRadius: 8, fontWeight: 700, padding: "2px 10px" }}>
-            Hoạt động
-          </Tag>
-        ) : (
-          <Tag color="error" style={{ borderRadius: 8, fontWeight: 600, padding: "2px 10px" }}>
-            Đã khóa
-          </Tag>
-        ),
-    },
-    {
-      title: "Thao tác",
-      key: "actions",
-      width: 200,
-      render: (_: any, record: any) => (
-        <Space size={8}>
-          <Button icon={<EditOutlined />} onClick={() => handleOpenEdit(record)} size="small">
-            Sửa
-          </Button>
-          <Popconfirm
-            title={record.isActive ? "Khóa chi nhánh này?" : "Mở khóa chi nhánh này?"}
-            onConfirm={() => handleToggleStatus(record.id)}
-            okText="Đồng ý"
-            cancelText="Hủy"
-          >
-            <Button icon={record.isActive ? <LockOutlined /> : <UnlockOutlined />} danger={record.isActive} size="small">
-              {record.isActive ? "Khóa" : "Mở"}
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
-
-  return (
-    <div style={{ paddingTop: 12 }}>
-      {/* Detailed Multi-filter Bar */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }} align="middle" justify="space-between">
-        <Col xs={24} xl={18}>
-          <Row gutter={[10, 10]} align="middle">
-            <Col xs={24} sm={9} md={7}>
-              <Input
-                placeholder="Tìm kiếm chi nhánh..."
-                prefix={<SearchOutlined style={{ color: "#94A3B8" }} />}
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                allowClear
-                style={{ borderRadius: 8 }}
-              />
-            </Col>
-
-            <Col xs={24} sm={7} md={5}>
-              <Select
-                style={{ width: "100%" }}
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val)}
-                options={[
-                  { value: "all", label: "Tất cả trạng thái" },
-                  {
-                    value: "active",
-                    label: (
-                      <Space size={6}>
-                        <CheckCircleFilled style={{ color: "#10B981" }} />
-                        <span>Đang hoạt động</span>
-                      </Space>
-                    ),
-                  },
-                  {
-                    value: "inactive",
-                    label: (
-                      <Space size={6}>
-                        <CloseCircleFilled style={{ color: "#EF4444" }} />
-                        <span>Đã khóa</span>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-
-            <Col xs={24} sm={8} md={6}>
-              <Select
-                style={{ width: "100%" }}
-                value={sortBy}
-                onChange={(val) => setSortBy(val)}
-                suffixIcon={<SortAscendingOutlined />}
-                options={[
-                  { value: "name-asc", label: "Sắp xếp: Tên (A → Z)" },
-                  { value: "name-desc", label: "Sắp xếp: Tên (Z → A)" },
-                  { value: "status", label: "Sắp xếp: Hoạt động trước" },
-                ]}
-              />
-            </Col>
-
-            {isFiltered && (
-              <Col xs={24} sm={6} md={3}>
-                <Button icon={<ReloadOutlined />} onClick={handleResetFilters} danger type="dashed">
-                  Xóa lọc
-                </Button>
-              </Col>
-            )}
-
-            <Col xs={24} sm={18} md={3}>
-              <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
-                Hiển thị <Text strong>{filteredBranches.length}</Text> / {branches.length} chi nhánh
-              </Text>
-            </Col>
-          </Row>
-        </Col>
-
-        <Col xs={24} xl={6} style={{ textAlign: "right" }}>
-          <Space size={8}>
-            <Button icon={<DownloadOutlined />} onClick={handleExportCsv}>
-              Xuất Excel
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleOpenCreate}
-              style={{ background: appTheme.colors.primary, borderRadius: 8 }}
-            >
-              Thêm Chi nhánh
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-
-      <Table scroll={{ x: "max-content" }}
-        dataSource={filteredBranches.map((b) => ({ ...b, key: b.id }))}
-        columns={columns}
-        loading={loading}
-        pagination={{ pageSize: 10, showSizeChanger: true }}
-        bordered
-        style={{ background: "#FFFFFF", borderRadius: 12 }}
-      />
-
-      <Modal
-        title={editingItem ? "Chỉnh sửa Chi nhánh làm việc" : "Thêm mới Chi nhánh làm việc"}
-        open={isModalOpen}
-        onOk={handleSave}
-        confirmLoading={saving}
-        onCancel={() => setIsModalOpen(false)}
-        destroyOnClose
-      >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item
-            name="name"
-            label="Tên Chi nhánh làm việc"
-            rules={[{ required: true, message: "Vui lòng nhập tên chi nhánh!" }]}
-          >
-            <Input placeholder="Ví dụ: Chi nhánh Hà Nội, Chi nhánh TP.HCM, Chi nhánh Đà Nẵng..." />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  );
-}
-
-/* ============================================================
-   TAB 2: LĨNH VỰC NGÀNH NGHỀ (Categories Table List with Multi-filters & Sort)
-   ============================================================ */
-function CategoryTab() {
-  const [categories, setCategories] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [levelFilter, setLevelFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<string>("name-asc");
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm();
-
-  const fetchCategories = async () => {
-    setLoading(true);
-    try {
-      const res = await axiosClient.get("/Categories");
-      const data = Array.isArray(res.data) ? res.data : res.data?.$values || [];
-      setCategories(data);
-    } catch (err) {
-      message.error("Không tải được danh sách Lĩnh vực ngành nghề");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchCategories();
-  }, []);
-  useRealtimeResourceRefresh(["categories"], fetchCategories);
-
-  const categoryMap = useMemo(() => {
-    const map = new Map<string, string>();
-    categories.forEach((c) => map.set(c.id, c.name));
-    return map;
-  }, [categories]);
-
-  const isFiltered = searchText.trim() !== "" || statusFilter !== "all" || levelFilter !== "all" || sortBy !== "name-asc";
-
-  const handleResetFilters = () => {
-    setSearchText("");
-    setStatusFilter("all");
-    setLevelFilter("all");
-    setSortBy("name-asc");
-  };
-
-  const buildTreeSelectData = (items: any[], parentId: string | null = null): any[] => {
-    return items
-      .filter((item) => item.parentId === parentId)
-      .map((item) => {
-        const children = buildTreeSelectData(items, item.id);
-        return {
-          value: item.id,
-          title: item.name,
-          children: children.length > 0 ? children : undefined,
-        };
-      });
-  };
-
-  const treeSelectData = useMemo(() => buildTreeSelectData(categories), [categories]);
-
-  const filteredCategories = useMemo(() => {
-    return categories
-      .filter((c) => {
-        const q = searchText.trim().toLowerCase();
-        const matchesSearch =
-          !q ||
-          c.name.toLowerCase().includes(q) ||
-          (categoryMap.get(c.parentId) || "").toLowerCase().includes(q);
-
-        const matchesStatus =
-          statusFilter === "all" ||
-          (statusFilter === "active" && c.isActive) ||
-          (statusFilter === "inactive" && !c.isActive);
-
-        const matchesLevel =
-          levelFilter === "all" ||
-          (levelFilter === "root" && !c.parentId) ||
-          (levelFilter === "child" && !!c.parentId);
-
-        return matchesSearch && matchesStatus && matchesLevel;
-      })
-      .sort((a, b) => {
-        if (sortBy === "name-asc") return a.name.localeCompare(b.name);
-        if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-        if (sortBy === "status") return Number(b.isActive) - Number(a.isActive);
-        return 0;
-      });
-  }, [categories, searchText, statusFilter, levelFilter, sortBy, categoryMap]);
-
-  const handleOpenCreate = () => {
-    setEditingItem(null);
-    form.resetFields();
-    setIsModalOpen(true);
-  };
-
-  const handleOpenEdit = (record: any) => {
-    setEditingItem(record);
-    form.setFieldsValue({
-      name: record.name,
-      parentId: record.parentId || undefined,
-    });
-    setIsModalOpen(true);
-  };
-
-  const handleSave = async () => {
-    try {
-      const values = await form.validateFields();
-      setSaving(true);
-
-      if (editingItem) {
-        await axiosClient.put(`/Categories/${editingItem.id}`, {
-          name: values.name,
-          parentId: values.parentId || null,
-        });
-        message.success("Cập nhật Lĩnh vực thành công!");
-      } else {
-        await axiosClient.post("/Categories", {
-          name: values.name,
-          parentId: values.parentId || null,
-        });
-        message.success("Thêm mới Lĩnh vực ngành nghề thành công!");
-      }
-      setIsModalOpen(false);
-      fetchCategories();
-    } catch (err: any) {
-      message.error(getApiErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleToggleStatus = async (id: string) => {
-    try {
-      await axiosClient.put(`/Categories/${id}/toggle-status`);
-      message.success("Cập nhật trạng thái Lĩnh vực thành công");
-      fetchCategories();
-    } catch (err) {
-      message.error(getApiErrorMessage(err, "Lỗi khi thay đổi trạng thái lĩnh vực!"));
-    }
-  };
-
-  const handleExportCsv = () => {
-    const headers = ["ID Lĩnh Vực", "Tên Lĩnh Vực", "Danh Mục Cha", "Trạng Thái"];
-    const rows = filteredCategories.map((c) => [
-      c.id,
-      c.name,
-      c.parentId ? categoryMap.get(c.parentId) || c.parentId : "Danh mục gốc",
-      c.isActive ? "Hoạt động" : "Đã khóa",
-    ]);
-    exportToCsv("Danh_Sach_Linh_Vuc_Nganh_Nghe", headers, rows);
-    message.success("Đã xuất danh sách Lĩnh vực ra file Excel (CSV)!");
-  };
-
-  const columns = [
-    {
-      title: "Tên Lĩnh vực Ngành nghề",
-      dataIndex: "name",
-      key: "name",
-      sorter: (a: any, b: any) => a.name.localeCompare(b.name),
-      render: (text: string, record: any) => (
-        <Space>
-          <ApartmentOutlined style={{ color: appTheme.colors.primary }} />
-          <Text strong style={{ color: record.isActive ? appTheme.colors.textPrimary : "#94A3B8" }}>
-            {text}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: "Thuộc lĩnh vực lớn",
-      dataIndex: "parentId",
-      key: "parentId",
-      render: (parentId: string | null) => {
-        if (!parentId) return <Tag color="blue">Lĩnh vực cấp cao nhất</Tag>;
-        const parentName = categoryMap.get(parentId);
-        return parentName ? <Tag color="default">{parentName}</Tag> : <Text type="secondary">—</Text>;
-      },
-    },
-    {
-      title: "Trạng thái",
-      dataIndex: "isActive",
-      key: "isActive",
-      width: 150,
-      filters: [
-        { text: "Hoạt động", value: true },
-        { text: "Đã khóa", value: false },
-      ],
-      onFilter: (value: any, record: any) => record.isActive === value,
-      render: (isActive: boolean) =>
-        isActive ? (
-          <Tag color="success" style={{ borderRadius: 8, fontWeight: 700, padding: "2px 10px" }}>
-            Hoạt động
-          </Tag>
-        ) : (
-          <Tag color="error" style={{ borderRadius: 8, fontWeight: 600, padding: "2px 10px" }}>
-            Đã khóa
-          </Tag>
-        ),
-    },
-    {
-      title: "Thao tác",
-      key: "actions",
-      width: 200,
-      render: (_: any, record: any) => (
-        <Space size={8}>
-          <Button icon={<EditOutlined />} onClick={() => handleOpenEdit(record)} size="small">
-            Sửa
-          </Button>
-          <Popconfirm
-            title={record.isActive ? "Bạn có chắc muốn khóa lĩnh vực này?" : "Mở khóa lĩnh vực này?"}
-            onConfirm={() => handleToggleStatus(record.id)}
-            okText="Đồng ý"
-            cancelText="Hủy"
-          >
-            <Button icon={record.isActive ? <LockOutlined /> : <UnlockOutlined />} danger={record.isActive} size="small">
-              {record.isActive ? "Khóa" : "Mở"}
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
-
-  return (
-    <div style={{ paddingTop: 12 }}>
-      {/* Multi-filter Bar */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }} align="middle" justify="space-between">
-        <Col xs={24} xl={18}>
-          <Row gutter={[10, 10]} align="middle">
-            <Col xs={24} sm={8} md={6}>
-              <Input
-                placeholder="Tìm tên lĩnh vực..."
-                prefix={<SearchOutlined style={{ color: "#94A3B8" }} />}
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                allowClear
-                style={{ borderRadius: 8 }}
-              />
-            </Col>
-
-            <Col xs={24} sm={7} md={5}>
-              <Select
-                style={{ width: "100%" }}
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val)}
-                options={[
-                  { value: "all", label: "Tất cả trạng thái" },
-                  {
-                    value: "active",
-                    label: (
-                      <Space size={6}>
-                        <CheckCircleFilled style={{ color: "#10B981" }} />
-                        <span>Hoạt động</span>
-                      </Space>
-                    ),
-                  },
-                  {
-                    value: "inactive",
-                    label: (
-                      <Space size={6}>
-                        <CloseCircleFilled style={{ color: "#EF4444" }} />
-                        <span>Đã khóa</span>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-
-            <Col xs={24} sm={7} md={5}>
-              <Select
-                style={{ width: "100%" }}
-                value={levelFilter}
-                onChange={(val) => setLevelFilter(val)}
-                options={[
-                  { value: "all", label: "Tất cả cấp độ" },
-                  {
-                    value: "root",
-                    label: (
-                      <Space size={6}>
-                        <FolderOutlined style={{ color: appTheme.colors.primary }} />
-                        <span>Danh mục gốc</span>
-                      </Space>
-                    ),
-                  },
-                  {
-                    value: "child",
-                    label: (
-                      <Space size={6}>
-                        <FileTextOutlined style={{ color: appTheme.colors.textSecondary }} />
-                        <span>Danh mục con</span>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-
-            <Col xs={24} sm={8} md={5}>
-              <Select
-                style={{ width: "100%" }}
-                value={sortBy}
-                onChange={(val) => setSortBy(val)}
-                suffixIcon={<SortAscendingOutlined />}
-                options={[
-                  { value: "name-asc", label: "Tên (A → Z)" },
-                  { value: "name-desc", label: "Tên (Z → A)" },
-                  { value: "status", label: "Hoạt động trước" },
-                ]}
-              />
-            </Col>
-
-            {isFiltered && (
-              <Col xs={24} sm={6} md={3}>
-                <Button icon={<ReloadOutlined />} onClick={handleResetFilters} danger type="dashed">
-                  Xóa lọc
-                </Button>
-              </Col>
-            )}
-
-            <Col xs={24} sm={18} md={3}>
-              <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
-                Hiển thị <Text strong>{filteredCategories.length}</Text> / {categories.length} lĩnh vực
-              </Text>
-            </Col>
-          </Row>
-        </Col>
-
-        <Col xs={24} xl={6} style={{ textAlign: "right" }}>
-          <Space size={8}>
-            <Button icon={<DownloadOutlined />} onClick={handleExportCsv}>
-              Xuất Excel
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleOpenCreate}
-              style={{ background: appTheme.colors.accent, borderRadius: 8 }}
-            >
-              Thêm Lĩnh vực mới
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-
-      <Table scroll={{ x: "max-content" }}
-        dataSource={filteredCategories.map((c) => ({ ...c, key: c.id }))}
-        columns={columns}
-        loading={loading}
-        pagination={{ pageSize: 10, showSizeChanger: true }}
-        bordered
-        style={{ background: "#FFFFFF", borderRadius: 12 }}
-      />
-
-      <Modal
-        title={editingItem ? "Chỉnh sửa Lĩnh vực Ngành nghề" : "Thêm mới Lĩnh vực Ngành nghề"}
-        open={isModalOpen}
-        onOk={handleSave}
-        confirmLoading={saving}
-        onCancel={() => setIsModalOpen(false)}
-        destroyOnClose
-      >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item
-            name="name"
-            label="Tên Lĩnh vực Ngành nghề"
-            rules={[{ required: true, message: "Vui lòng nhập tên lĩnh vực!" }]}
-          >
-            <Input placeholder="Ví dụ: Công nghệ thông tin, Marketing, Tài chính..." />
-          </Form.Item>
-
-          <Form.Item
-            name="parentId"
-            label="Thuộc lĩnh vực lớn (không bắt buộc)"
-            extra="Để trống nếu đây là lĩnh vực cấp cao nhất, ví dụ: Công nghệ thông tin."
-          >
-            <TreeSelect
-              showSearch
-              style={{ width: "100%" }}
-              dropdownStyle={{ maxHeight: 400, overflow: "auto" }}
-              placeholder="Chọn lĩnh vực lớn nếu đây là lĩnh vực con"
-              allowClear
-              treeDefaultExpandAll
-              treeData={treeSelectData}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  );
-}
-
-/* ============================================================
-   TAB 3: CẤP BẬC CÔNG VIỆC (Job Levels Table List with Multi-filters & Sort)
-   ============================================================ */
-function JobLevelTab() {
-  const [levels, setLevels] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<string>("name-asc");
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm();
-
-  const fetchLevels = async () => {
-    setLoading(true);
-    try {
-      const res = await axiosClient.get("/JobLevels");
-      const data = Array.isArray(res.data) ? res.data : res.data?.$values || [];
-      setLevels(data);
-    } catch (err) {
-      message.error("Không tải được danh sách Cấp bậc công việc");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLevels();
-  }, []);
-  useRealtimeResourceRefresh(["job-levels"], fetchLevels);
-
-  const levelMap = useMemo(() => {
-    const map = new Map<string, string>();
-    levels.forEach((l) => map.set(l.id, l.name));
-    return map;
-  }, [levels]);
-
-  const isFiltered = searchText.trim() !== "" || statusFilter !== "all" || sortBy !== "name-asc";
-
-  const handleResetFilters = () => {
-    setSearchText("");
-    setStatusFilter("all");
-    setSortBy("name-asc");
-  };
-
-  const filteredLevels = useMemo(() => {
-    return levels
-      .filter((l) => {
-        const q = searchText.trim().toLowerCase();
-        const matchesSearch = !q || l.name.toLowerCase().includes(q);
-        const matchesStatus =
-          statusFilter === "all" ||
-          (statusFilter === "active" && l.isActive) ||
-          (statusFilter === "inactive" && !l.isActive);
-        return matchesSearch && matchesStatus;
-      })
-      .sort((a, b) => {
-        if (sortBy === "name-asc") return a.name.localeCompare(b.name);
-        if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-        if (sortBy === "status") return Number(b.isActive) - Number(a.isActive);
-        return 0;
-      });
-  }, [levels, searchText, statusFilter, sortBy]);
-
-  const handleOpenCreate = () => {
-    setEditingItem(null);
-    form.resetFields();
-    setIsModalOpen(true);
-  };
-
-  const handleOpenEdit = (record: any) => {
-    setEditingItem(record);
-    form.setFieldsValue({
-      name: record.name,
-      parentId: record.parentId || undefined,
-    });
-    setIsModalOpen(true);
-  };
-
-  const handleSave = async () => {
-    try {
-      const values = await form.validateFields();
-      setSaving(true);
-
-      if (editingItem) {
-        await axiosClient.put(`/JobLevels/${editingItem.id}`, {
-          name: values.name,
-          parentId: values.parentId || null,
-        });
-        message.success("Cập nhật Cấp bậc thành công!");
-      } else {
-        await axiosClient.post("/JobLevels", {
-          name: values.name,
-          parentId: values.parentId || null,
-        });
-        message.success("Thêm mới Cấp bậc thành công!");
-      }
-      setIsModalOpen(false);
-      fetchLevels();
-    } catch (err: any) {
-      message.error(getApiErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleToggleStatus = async (id: string) => {
-    try {
-      await axiosClient.put(`/JobLevels/${id}/toggle-status`);
-      message.success("Cập nhật trạng thái Cấp bậc thành công");
-      fetchLevels();
-    } catch (err) {
-      message.error(getApiErrorMessage(err, "Lỗi khi thay đổi trạng thái cấp bậc!"));
-    }
-  };
-
-  const handleExportCsv = () => {
-    const headers = ["ID Cấp Bậc", "Tên Cấp Bậc", "Nhóm Cha", "Trạng Thái"];
-    const rows = filteredLevels.map((l) => [
-      l.id,
-      l.name,
-      l.parentId ? levelMap.get(l.parentId) || l.parentId : "Cấp bậc chuẩn",
-      l.isActive ? "Hoạt động" : "Đã khóa",
-    ]);
-    exportToCsv("Danh_Sach_Cap_Bac_Cong_Viec", headers, rows);
-    message.success("Đã xuất danh sách Cấp bậc công việc ra file Excel (CSV)!");
-  };
-
-  const columns = [
-    {
-      title: "Tên Cấp bậc Công việc",
-      dataIndex: "name",
-      key: "name",
-      sorter: (a: any, b: any) => a.name.localeCompare(b.name),
-      render: (text: string, record: any) => (
-        <Space>
-          <OrderedListOutlined style={{ color: appTheme.colors.info }} />
-          <Text strong style={{ color: record.isActive ? appTheme.colors.textPrimary : "#94A3B8" }}>
-            {text}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: "Thuộc nhóm cấp bậc",
-      dataIndex: "parentId",
-      key: "parentId",
-      render: (parentId: string | null) => {
-        if (!parentId) return <Tag color="blue">Cấp bậc độc lập</Tag>;
-        const parentName = levelMap.get(parentId);
-        return parentName ? <Tag color="default">{parentName}</Tag> : <Text type="secondary">—</Text>;
-      },
-    },
-    {
-      title: "Trạng thái",
-      dataIndex: "isActive",
-      key: "isActive",
-      width: 150,
-      filters: [
-        { text: "Hoạt động", value: true },
-        { text: "Đã khóa", value: false },
-      ],
-      onFilter: (value: any, record: any) => record.isActive === value,
-      render: (isActive: boolean) =>
-        isActive ? (
-          <Tag color="success" style={{ borderRadius: 8, fontWeight: 700, padding: "2px 10px" }}>
-            Hoạt động
-          </Tag>
-        ) : (
-          <Tag color="error" style={{ borderRadius: 8, fontWeight: 600, padding: "2px 10px" }}>
-            Đã khóa
-          </Tag>
-        ),
-    },
-    {
-      title: "Thao tác",
-      key: "actions",
-      width: 200,
-      render: (_: any, record: any) => (
-        <Space size={8}>
-          <Button icon={<EditOutlined />} onClick={() => handleOpenEdit(record)} size="small">
-            Sửa
-          </Button>
-          <Popconfirm
-            title={record.isActive ? "Bạn có chắc muốn khóa cấp bậc này?" : "Mở khóa cấp bậc này?"}
-            onConfirm={() => handleToggleStatus(record.id)}
-            okText="Đồng ý"
-            cancelText="Hủy"
-          >
-            <Button icon={record.isActive ? <LockOutlined /> : <UnlockOutlined />} danger={record.isActive} size="small">
-              {record.isActive ? "Khóa" : "Mở"}
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
-
-  return (
-    <div style={{ paddingTop: 12 }}>
-      {/* Multi-filter Bar */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }} align="middle" justify="space-between">
-        <Col xs={24} xl={18}>
-          <Row gutter={[10, 10]} align="middle">
-            <Col xs={24} sm={9} md={7}>
-              <Input
-                placeholder="Tìm kiếm tên cấp bậc..."
-                prefix={<SearchOutlined style={{ color: "#94A3B8" }} />}
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                allowClear
-                style={{ borderRadius: 8 }}
-              />
-            </Col>
-
-            <Col xs={24} sm={7} md={5}>
-              <Select
-                style={{ width: "100%" }}
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val)}
-                options={[
-                  { value: "all", label: "Tất cả trạng thái" },
-                  {
-                    value: "active",
-                    label: (
-                      <Space size={6}>
-                        <CheckCircleFilled style={{ color: "#10B981" }} />
-                        <span>Hoạt động</span>
-                      </Space>
-                    ),
-                  },
-                  {
-                    value: "inactive",
-                    label: (
-                      <Space size={6}>
-                        <CloseCircleFilled style={{ color: "#EF4444" }} />
-                        <span>Đã khóa</span>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-
-            <Col xs={24} sm={8} md={6}>
-              <Select
-                style={{ width: "100%" }}
-                value={sortBy}
-                onChange={(val) => setSortBy(val)}
-                suffixIcon={<SortAscendingOutlined />}
-                options={[
-                  { value: "name-asc", label: "Sắp xếp: Tên (A → Z)" },
-                  { value: "name-desc", label: "Sắp xếp: Tên (Z → A)" },
-                  { value: "status", label: "Sắp xếp: Hoạt động trước" },
-                ]}
-              />
-            </Col>
-
-            {isFiltered && (
-              <Col xs={24} sm={6} md={3}>
-                <Button icon={<ReloadOutlined />} onClick={handleResetFilters} danger type="dashed">
-                  Xóa lọc
-                </Button>
-              </Col>
-            )}
-
-            <Col xs={24} sm={18} md={3}>
-              <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
-                Hiển thị <Text strong>{filteredLevels.length}</Text> / {levels.length} cấp bậc
-              </Text>
-            </Col>
-          </Row>
-        </Col>
-
-        <Col xs={24} xl={6} style={{ textAlign: "right" }}>
-          <Space size={8}>
-            <Button icon={<DownloadOutlined />} onClick={handleExportCsv}>
-              Xuất Excel
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleOpenCreate}
-              style={{ background: appTheme.colors.info, borderRadius: 8 }}
-            >
-              Thêm Cấp bậc mới
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-
-      <Table scroll={{ x: "max-content" }}
-        dataSource={filteredLevels.map((l) => ({ ...l, key: l.id }))}
-        columns={columns}
-        loading={loading}
-        pagination={{ pageSize: 10, showSizeChanger: true }}
-        bordered
-        style={{ background: "#FFFFFF", borderRadius: 12 }}
-      />
-
-      <Modal
-        title={editingItem ? "Chỉnh sửa Cấp bậc Công việc" : "Thêm mới Cấp bậc Công việc"}
-        open={isModalOpen}
-        onOk={handleSave}
-        confirmLoading={saving}
-        onCancel={() => setIsModalOpen(false)}
-        destroyOnClose
-      >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item
-            name="name"
-            label="Tên Cấp bậc Công việc"
-            rules={[{ required: true, message: "Vui lòng nhập tên cấp bậc!" }]}
-          >
-            <Input placeholder="Ví dụ: Intern, Junior, Middle, Senior, Lead/Manager..." />
-          </Form.Item>
-
-          <Form.Item
-            name="parentId"
-            label="Thuộc nhóm cấp bậc (không bắt buộc)"
-            extra="Để trống nếu cấp bậc này không nằm trong một nhóm lớn hơn."
-          >
-            <Select
-              allowClear
-              placeholder="Chọn nhóm cấp bậc nếu cần"
-              options={levels
-                .filter((l) => !editingItem || l.id !== editingItem.id)
-                .map((l) => ({ value: l.id, label: l.name }))}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  );
-}
-
-/* ============================================================
-   TAB 4: VỊ TRÍ CÔNG VIỆC (Job Positions Table List with Multi-filters & Sort)
-   ============================================================ */
-function JobPositionTab() {
-  const [positions, setPositions] = useState<any[]>([]);
-  const [categories, setCategories] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<string>("name-asc");
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm();
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [posRes, catRes] = await Promise.all([
-        axiosClient.get("/JobPositions"),
-        axiosClient.get("/Categories"),
-      ]);
-      setPositions(Array.isArray(posRes.data) ? posRes.data : posRes.data?.$values || []);
-      setCategories(Array.isArray(catRes.data) ? catRes.data : catRes.data?.$values || []);
-    } catch (error) {
-      message.error("Lỗi tải dữ liệu Vị trí công việc");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
-  useRealtimeResourceRefresh(["job-positions", "categories"], fetchData);
-
-  const isFiltered = searchText.trim() !== "" || selectedCategoryId !== "all" || statusFilter !== "all" || sortBy !== "name-asc";
-
-  const handleResetFilters = () => {
-    setSearchText("");
-    setSelectedCategoryId("all");
-    setStatusFilter("all");
-    setSortBy("name-asc");
-  };
-
-  const filteredPositions = useMemo(() => {
-    return positions
-      .filter((pos) => {
-        const q = searchText.trim().toLowerCase();
-        const matchesSearch =
-          !q ||
-          pos.name.toLowerCase().includes(q) ||
-          (pos.categoryName || "").toLowerCase().includes(q);
-
-        const matchesCat =
-          selectedCategoryId === "all" || pos.categoryId === selectedCategoryId;
-
-        const matchesStatus =
-          statusFilter === "all" ||
-          (statusFilter === "active" && pos.isActive) ||
-          (statusFilter === "inactive" && !pos.isActive);
-
-        return matchesSearch && matchesCat && matchesStatus;
-      })
-      .sort((a, b) => {
-        if (sortBy === "name-asc") return a.name.localeCompare(b.name);
-        if (sortBy === "name-desc") return b.name.localeCompare(a.name);
-        if (sortBy === "category") return (a.categoryName || "").localeCompare(b.categoryName || "");
-        if (sortBy === "status") return Number(b.isActive) - Number(a.isActive);
-        return 0;
-      });
-  }, [positions, searchText, selectedCategoryId, statusFilter, sortBy]);
-
-  const handleOpenCreate = () => {
-    setEditingItem(null);
-    form.resetFields();
-    setIsModalOpen(true);
-  };
-
-  const handleOpenEdit = (record: any) => {
-    setEditingItem(record);
-    form.setFieldsValue({
-      name: record.name,
-      categoryId: record.categoryId,
-    });
-    setIsModalOpen(true);
-  };
-
-  const handleSave = async () => {
-    try {
-      const values = await form.validateFields();
-      setSaving(true);
-
-      if (editingItem) {
-        await axiosClient.put(`/JobPositions/${editingItem.id}`, values);
-        message.success("Cập nhật Vị trí công việc thành công!");
-      } else {
-        await axiosClient.post("/JobPositions", values);
-        message.success("Thêm mới Vị trí công việc thành công!");
-      }
-      setIsModalOpen(false);
-      fetchData();
-    } catch (err: any) {
-      message.error(getApiErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleToggleStatus = async (id: string) => {
-    try {
-      await axiosClient.put(`/JobPositions/${id}/toggle-status`);
-      message.success("Cập nhật trạng thái Vị trí thành công");
-      fetchData();
-    } catch (err) {
-      message.error(getApiErrorMessage(err, "Lỗi khi thay đổi trạng thái vị trí công việc!"));
-    }
-  };
-
-  const handleExportCsv = () => {
-    const headers = ["ID Vị Trí", "Tên Vị Trí Công Việc", "Lĩnh Vực Ngành Nghề", "Trạng Thái"];
-    const rows = filteredPositions.map((p) => [
-      p.id,
-      p.name,
-      p.categoryName || "Chưa phân loại",
-      p.isActive ? "Hoạt động" : "Đã khóa",
-    ]);
-    exportToCsv("Danh_Sach_Vi_Tri_Cong_Viec", headers, rows);
-    message.success("Đã xuất danh sách Vị trí công việc ra file Excel (CSV)!");
-  };
-
-  const columns = [
-    {
-      title: "Tên Vị trí Công việc",
-      dataIndex: "name",
-      key: "name",
-      sorter: (a: any, b: any) => a.name.localeCompare(b.name),
-      render: (text: string, record: any) => (
-        <Space>
-          <SolutionOutlined style={{ color: appTheme.colors.success }} />
-          <Text strong style={{ color: record.isActive ? appTheme.colors.textPrimary : "#94A3B8" }}>
-            {text}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: "Lĩnh vực / Ngành nghề",
-      dataIndex: "categoryName",
-      key: "categoryName",
-      sorter: (a: any, b: any) => (a.categoryName || "").localeCompare(b.categoryName || ""),
-      render: (categoryName: string) =>
-        categoryName ? <Tag color="blue">{categoryName}</Tag> : <Tag color="default">Chưa phân loại</Tag>,
-    },
-    {
-      title: "Trạng thái",
-      dataIndex: "isActive",
-      key: "isActive",
-      width: 150,
-      filters: [
-        { text: "Hoạt động", value: true },
-        { text: "Đã khóa", value: false },
-      ],
-      onFilter: (value: any, record: any) => record.isActive === value,
-      render: (isActive: boolean) =>
-        isActive ? (
-          <Tag color="success" style={{ borderRadius: 8, fontWeight: 700, padding: "2px 10px" }}>
-            Hoạt động
-          </Tag>
-        ) : (
-          <Tag color="error" style={{ borderRadius: 8, fontWeight: 600, padding: "2px 10px" }}>
-            Đã khóa
-          </Tag>
-        ),
-    },
-    {
-      title: "Thao tác",
-      key: "actions",
-      width: 200,
-      render: (_: any, record: any) => (
-        <Space size={8}>
-          <Button icon={<EditOutlined />} onClick={() => handleOpenEdit(record)} size="small">
-            Sửa
-          </Button>
-          <Popconfirm
-            title={record.isActive ? "Bạn có chắc muốn khóa vị trí này?" : "Mở khóa vị trí này?"}
-            onConfirm={() => handleToggleStatus(record.id)}
-            okText="Đồng ý"
-            cancelText="Hủy"
-          >
-            <Button icon={record.isActive ? <LockOutlined /> : <UnlockOutlined />} danger={record.isActive} size="small">
-              {record.isActive ? "Khóa" : "Mở"}
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
-    },
-  ];
-
-  return (
-    <div style={{ paddingTop: 12 }}>
-      {/* Detailed Multi-filter Bar */}
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }} align="middle" justify="space-between">
-        <Col xs={24} xl={18}>
-          <Row gutter={[10, 10]} align="middle">
-            <Col xs={24} sm={8} md={6}>
-              <Input
-                placeholder="Tìm tên vị trí, lĩnh vực..."
-                prefix={<SearchOutlined style={{ color: "#94A3B8" }} />}
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                allowClear
-                style={{ borderRadius: 8 }}
-              />
-            </Col>
-
-            <Col xs={24} sm={6} md={5}>
-              <Select
-                style={{ width: "100%" }}
-                placeholder="Lọc theo Lĩnh vực"
-                value={selectedCategoryId}
-                onChange={(val) => setSelectedCategoryId(val)}
-                options={[
-                  { value: "all", label: "Tất cả lĩnh vực" },
-                  ...categories.map((c) => ({ value: c.id, label: c.name })),
-                ]}
-              />
-            </Col>
-
-            <Col xs={24} sm={5} md={4}>
-              <Select
-                style={{ width: "100%" }}
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val)}
-                options={[
-                  { value: "all", label: "Tất cả trạng thái" },
-                  {
-                    value: "active",
-                    label: (
-                      <Space size={6}>
-                        <CheckCircleFilled style={{ color: "#10B981" }} />
-                        <span>Hoạt động</span>
-                      </Space>
-                    ),
-                  },
-                  {
-                    value: "inactive",
-                    label: (
-                      <Space size={6}>
-                        <CloseCircleFilled style={{ color: "#EF4444" }} />
-                        <span>Đã khóa</span>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-
-            <Col xs={24} sm={5} md={4}>
-              <Select
-                style={{ width: "100%" }}
-                value={sortBy}
-                onChange={(val) => setSortBy(val)}
-                suffixIcon={<SortAscendingOutlined />}
-                options={[
-                  { value: "name-asc", label: "Tên (A → Z)" },
-                  { value: "name-desc", label: "Tên (Z → A)" },
-                  { value: "category", label: "Theo Lĩnh vực" },
-                  { value: "status", label: "Hoạt động trước" },
-                ]}
-              />
-            </Col>
-
-            {isFiltered && (
-              <Col xs={24} sm={6} md={3}>
-                <Button icon={<ReloadOutlined />} onClick={handleResetFilters} danger type="dashed">
-                  Xóa lọc
-                </Button>
-              </Col>
-            )}
-
-            <Col xs={24} sm={18} md={2}>
-              <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
-                Hiển thị <Text strong>{filteredPositions.length}</Text> / {positions.length} vị trí
-              </Text>
-            </Col>
-          </Row>
-        </Col>
-
-        <Col xs={24} xl={6} style={{ textAlign: "right" }}>
-          <Space size={8}>
-            <Button icon={<DownloadOutlined />} onClick={handleExportCsv}>
-              Xuất Excel
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleOpenCreate}
-              style={{ background: appTheme.colors.success, borderRadius: 8 }}
-            >
-              Thêm Vị trí mới
-            </Button>
-          </Space>
-        </Col>
-      </Row>
-
-      <Table scroll={{ x: "max-content" }}
-        dataSource={filteredPositions.map((p) => ({ ...p, key: p.id }))}
-        columns={columns}
-        loading={loading}
-        pagination={{ pageSize: 10, showSizeChanger: true }}
-        bordered
-        style={{ background: "#FFFFFF", borderRadius: 12 }}
-      />
-
-      <Modal
-        title={editingItem ? "Chỉnh sửa Vị trí Công việc" : "Thêm mới Vị trí Công việc"}
-        open={isModalOpen}
-        onOk={handleSave}
-        confirmLoading={saving}
-        onCancel={() => setIsModalOpen(false)}
-        destroyOnClose
-      >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Form.Item
-            name="name"
-            label="Tên Vị trí Công việc"
-            rules={[{ required: true, message: "Vui lòng nhập tên vị trí!" }]}
-          >
-            <Input placeholder="Ví dụ: Lập trình viên ReactJS, Chuyên viên Marketing..." />
-          </Form.Item>
-
-          <Form.Item
-            name="categoryId"
-            label="Lĩnh vực Ngành nghề Trực thuộc"
-            rules={[{ required: true, message: "Vui lòng chọn lĩnh vực!" }]}
-          >
-            <Select
-              showSearch
-              placeholder="Chọn lĩnh vực trực thuộc"
-              options={categories.map((c) => ({ value: c.id, label: c.name }))}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </div>
   );
 }

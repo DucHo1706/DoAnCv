@@ -5,13 +5,11 @@ WORKDIR /src
 COPY ["RecruitmentBackend/RecruitmentBackend.csproj", "RecruitmentBackend/"]
 RUN dotnet restore "RecruitmentBackend/RecruitmentBackend.csproj"
 
-# Copy toàn bộ mã nguồn và build dự án
+# Copy toàn bộ mã nguồn và publish trực tiếp (tránh build 2 lần)
 COPY . .
 WORKDIR "/src/RecruitmentBackend"
-RUN dotnet build "RecruitmentBackend.csproj" -c Release -o /app/build
-
 FROM build AS publish
-RUN dotnet publish "RecruitmentBackend.csproj" -c Release -o /app/publish /p:UseAppHost=false
+RUN dotnet publish "RecruitmentBackend.csproj" -c Release -o /app/publish /p:UseAppHost=false --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app

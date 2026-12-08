@@ -38,7 +38,7 @@ deadline=$((SECONDS + WAIT_SECONDS))
 while (( SECONDS < deadline )); do
   all_healthy=true
   for service in "${health_services[@]}"; do
-    container_id="$(docker compose ps -q "$service")"
+    container_id="$(docker compose "${compose_profile[@]}" ps -q "$service")"
     health=""
     if [[ -n "$container_id" ]]; then
       health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container_id")"
@@ -56,4 +56,6 @@ while (( SECONDS < deadline )); do
 done
 
 echo "Services did not become healthy within $WAIT_SECONDS seconds." >&2
+trap - ERR
+rollback
 exit 1

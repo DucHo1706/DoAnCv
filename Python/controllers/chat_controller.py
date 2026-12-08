@@ -1,7 +1,13 @@
 from fastapi import APIRouter, UploadFile, File, Form, Request, HTTPException
+from starlette.concurrency import run_in_threadpool
 from typing import Optional
 from dtos.request_dtos import ChatMessageModel, GenerateEmailRequest, EvaluateAnswerRequest
-from services import scoring_service, interview_service, email_service, doc_parser_service
+from services.scoring import scoring_service
+
+from services.llm import interview_service
+from services.llm import email_service
+from services.extraction import doc_parser_service
+from controllers.analysis_controller import _validate_upload_shape
 from utils.logger import logger
 from utils.rate_limiter import check_ip_rate_limit
 from utils.error_handler import get_user_friendly_error_message
@@ -29,14 +35,21 @@ async def chat_bot(
         file_text = ""
         if file is not None and file.filename != "":
             file_bytes = await file.read()
-            file_text = doc_parser_service.extract_text_from_file(
-                file_bytes, file.filename, file.content_type
+            _validate_upload_shape(file_bytes, file.filename or "")
+            file_text = await run_in_threadpool(
+                doc_parser_service.extract_text_from_file,
+                file_bytes,
+                file.filename or "",
+                file.content_type or ""
             )
 
-        reply = scoring_service.chat_with_candidate(
+        reply = await run_in_threadpool(
+            scoring_service.chat_with_candidate,
             prompt, history_objs, job_description, file_text, system_knowledge
         )
         return {"status": "success", "reply": reply, "extracted_text": file_text}
+    except ValueError as ve:
+        return {"status": "error", "message": str(ve)}
     except HTTPException as he:
         raise he
     except Exception as e:
@@ -45,7 +58,7 @@ async def chat_bot(
 
 
 @router.post("/evaluate-answer")
-async def evaluate_answer(request: EvaluateAnswerRequest, req: Request):
+def evaluate_answer(request: EvaluateAnswerRequest, req: Request):
     try:
         check_ip_rate_limit(req, cooldown_seconds=2.0, max_requests_per_minute=30)
         res = interview_service.evaluate_interview_answer(
@@ -62,7 +75,7 @@ async def evaluate_answer(request: EvaluateAnswerRequest, req: Request):
 
 
 @router.post("/generate-email")
-async def generate_email(request: GenerateEmailRequest, req: Request):
+def generate_email(request: GenerateEmailRequest, req: Request):
     try:
         check_ip_rate_limit(req, cooldown_seconds=2.0, max_requests_per_minute=20)
         email_type = request.email_type.strip().lower()
@@ -70,7 +83,7 @@ async def generate_email(request: GenerateEmailRequest, req: Request):
         if email_type not in ["invite", "reject"]:
             return {
                 "status": "error",
-                "message": "email_type chi duoc la invite hoac reject."
+                "message": "email_type chỉ được là invite hoặc reject."
             }
 
         if request.candidate_name.strip() == "":
@@ -115,8 +128,9 @@ async def generate_email(request: GenerateEmailRequest, req: Request):
     except HTTPException as he:
         raise he
     except Exception as exception:
-        logger.error(f"Loi phat sinh khi generate email: {exception}")
+        logger.error(f"Lỗi phát sinh khi generate email: {exception}")
+        msg = get_user_friendly_error_message(exception, "Không thể tạo nội dung email lúc này. Vui lòng thử lại sau.")
         return {
             "status": "error",
-            "message": str(exception)
+            "message": msg
         }

@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RecruitmentBackend.Models
 {
@@ -7,6 +8,12 @@ namespace RecruitmentBackend.Models
     {
         [Key]
         public string AuditLogID { get; set; } = Guid.NewGuid().ToString();
+
+        [MaxLength(450)]
+        public string? AccountID { get; set; }
+
+        [ForeignKey(nameof(AccountID))]
+        public virtual Account? Account { get; set; }
         
         [Required]
         public string UserEmail { get; set; } = string.Empty;

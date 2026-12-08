@@ -1,6 +1,6 @@
 import React from "react";
 import { Card, Typography, Progress, Divider, Table, Tag } from "antd";
-import type { CriteriaResultDto } from "../../services/recruitmentService";
+import type { CriteriaResultDto } from "../../features/recruiter/services/recruitmentService";
 
 const { Text, Title } = Typography;
 

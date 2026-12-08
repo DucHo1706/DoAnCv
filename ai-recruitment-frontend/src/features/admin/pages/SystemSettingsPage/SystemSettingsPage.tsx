@@ -26,6 +26,7 @@ import PageContainer from "../../../../components/common/PageContainer";
 import { systemSettingsService } from "../../services/systemSettingsService";
 import type { SystemSettings } from "../../services/systemSettingsService";
 import { appTheme } from "../../../../constants/theme";
+import { SystemHealthAndBroadcastPanel } from "./components/SystemHealthAndBroadcastPanel";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -199,16 +200,19 @@ export default function SystemSettingsPage() {
 
           <Card
             title="Phiên bản và môi trường"
-            bordered={false}
+            variant="borderless"
             style={{ borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}` }}
           >
             <Paragraph style={{ fontSize: 13, margin: 0 }}>
               <strong>Hệ thống:</strong> AI Recruitment Enterprise<br />
               <strong>Phiên bản Backend:</strong> .NET 8.0 WebAPI<br />
               <strong>Mô hình AI Core:</strong> Whitebox Skill Matrix & Semantic Matching v2<br />
-              <strong>Môi trường:</strong> Production / Active
+              <strong>Môi trường:</strong>{" "}
+              {import.meta.env.MODE === "development" ? "Development (Local)" : "Production / Active"}
             </Paragraph>
           </Card>
+
+          <SystemHealthAndBroadcastPanel />
         </Col>
       </Row>
     </PageContainer>

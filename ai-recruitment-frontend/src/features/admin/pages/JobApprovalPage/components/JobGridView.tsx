@@ -176,42 +176,43 @@ export function JobGridView({
 
               <Divider style={{ margin: "12px 0" }} />
 
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Button icon={<EyeOutlined />} onClick={() => onViewJob(item)}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <Button size="small" icon={<EyeOutlined />} onClick={() => onViewJob(item)} style={{ borderRadius: 8 }}>
                   Chi tiết
                 </Button>
 
                 {item.raw.status === "Archived" ? (
                   <Popconfirm title="Khôi phục và chuyển tin về chờ duyệt?" onConfirm={() => onRestore(item)} okText="Khôi phục" cancelText="Hủy">
-                    <Button icon={<UndoOutlined />}>Khôi phục</Button>
+                    <Button size="small" icon={<UndoOutlined />} style={{ borderRadius: 8 }}>Khôi phục</Button>
                   </Popconfirm>
                 ) : item.raw.status === "Pending" ? (
-                  <Space size={8}>
-                    <Button danger icon={<CloseOutlined />} onClick={() => onOpenReject(item)}>
+                  <Space size={6}>
+                    <Button size="small" danger icon={<CloseOutlined />} onClick={() => onOpenReject(item)} style={{ borderRadius: 8 }}>
                       Từ chối
                     </Button>
                     <Button
+                      size="small"
                       type="primary"
                       icon={<CheckOutlined />}
                       loading={approvingId === item.id}
                       disabled={approvingId !== null}
                       onClick={() => onApproveJob(item)}
-                      style={{ background: "#F97316", borderColor: "#F97316", fontWeight: 700 }}
+                      style={{ background: "#2563EB", borderColor: "#2563EB", fontWeight: 600, borderRadius: 8 }}
                     >
                       Duyệt
                     </Button>
                   </Space>
                 ) : (
-                  <Space size={8}>
+                  <Space size={6}>
                     {(item.raw.status === "Published" || item.raw.status === "Closed") && resolveJobLifecycle(item.raw) !== "Expired" && (
                       <Popconfirm title={item.raw.status === "Published" ? "Tạm ẩn tin này?" : "Mở lại tin này?"} onConfirm={() => onToggleStatus(item)} okText="Đồng ý" cancelText="Hủy">
-                        <Button icon={item.raw.status === "Published" ? <LockOutlined /> : <UnlockOutlined />} danger={item.raw.status === "Published"}>
+                        <Button size="small" icon={item.raw.status === "Published" ? <LockOutlined /> : <UnlockOutlined />} danger={item.raw.status === "Published"} style={{ borderRadius: 8 }}>
                           {item.raw.status === "Published" ? "Tạm ẩn" : "Mở lại"}
                         </Button>
                       </Popconfirm>
                     )}
                     <Popconfirm title="Lưu trữ tin này?" onConfirm={() => onArchive(item)} okText="Lưu trữ" cancelText="Hủy">
-                      <Button icon={<InboxOutlined />}>Lưu trữ</Button>
+                      <Button size="small" icon={<InboxOutlined />} style={{ borderRadius: 8 }}>Lưu trữ</Button>
                     </Popconfirm>
                   </Space>
                 )}

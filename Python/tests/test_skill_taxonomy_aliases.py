@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import nlp_processor
-from services import skills_sync_service
-from services.skill_mining_guard import (
+from services.extraction import nlp_processor
+from services.mining import skills_sync_service
+from services.mining.skill_mining_guard import (
     build_canonical_map,
     canonicalize_transactions_with_indices,
     normalize_match_key,

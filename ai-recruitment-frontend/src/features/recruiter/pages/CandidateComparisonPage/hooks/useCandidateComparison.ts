@@ -4,7 +4,7 @@ import {
   candidateComparisonService,
   getCandidateComparisonErrorMessage,
   type CandidateComparisonResponse,
-} from "../../../../../services/candidateComparisonService";
+} from "../../../services/candidateComparisonService";
 
 type ComparisonQuery = {
   jobId: string;

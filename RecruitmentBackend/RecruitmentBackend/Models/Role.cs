@@ -10,6 +10,7 @@ namespace RecruitmentBackend.Models
         public string RoleID { get; set; } = Guid.NewGuid().ToString();
 
         [Required]
+        [MaxLength(100)]
         public string Name { get; set; } = string.Empty;
 
         public string Description { get; set; } = string.Empty;
@@ -18,6 +19,8 @@ namespace RecruitmentBackend.Models
         public string PermissionsRaw { get; set; } = string.Empty;
 
         public DateTime CreatedAt { get; set; } = DateTime.Now;
+
+        public virtual ICollection<Account> Accounts { get; set; } = new List<Account>();
 
         public List<string> GetPermissions()
         {

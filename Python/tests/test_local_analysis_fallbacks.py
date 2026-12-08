@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from services.interview_service import get_fallback_mock_interview, get_fallback_star_tips
-from services.scoring_service import build_local_language_review, classify_gemini_unavailable_reason
+from services.llm.interview_service import get_fallback_mock_interview, get_fallback_star_tips
+from services.scoring.scoring_service import build_local_language_review, classify_gemini_unavailable_reason
 
 
 class LocalAnalysisFallbackTests(unittest.TestCase):
@@ -40,19 +40,19 @@ class LocalAnalysisFallbackTests(unittest.TestCase):
         self.assertIn("không thể xác minh", result["language_comment"].lower())
 
     def test_disabled_local_mode_is_not_reported_as_quota_exhausted(self):
-        with patch("services.scoring_service.GEMINI_ENABLED", False):
+        with patch("services.scoring.scoring_service.GEMINI_ENABLED", False):
             reason = classify_gemini_unavailable_reason(Exception("Không cấu hình API keys trực tiếp."))
         self.assertEqual(reason, "disabled_for_local_bulk")
 
     def test_timeout_is_not_reported_as_quota_exhausted(self):
-        with patch("services.scoring_service.GEMINI_ENABLED", True):
+        with patch("services.scoring.scoring_service.GEMINI_ENABLED", True):
             reason = classify_gemini_unavailable_reason(
                 TimeoutError("504 DEADLINE_EXCEEDED")
             )
         self.assertEqual(reason, "overloaded_or_timeout")
 
     def test_explicit_rate_limit_has_own_reason(self):
-        with patch("services.scoring_service.GEMINI_ENABLED", True):
+        with patch("services.scoring.scoring_service.GEMINI_ENABLED", True):
             reason = classify_gemini_unavailable_reason(
                 RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
             )

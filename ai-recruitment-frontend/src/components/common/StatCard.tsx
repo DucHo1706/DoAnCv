@@ -1,9 +1,9 @@
-import { Card, Space, Typography } from "antd";
+import { Card, Typography } from "antd";
 import { ArrowDownOutlined, ArrowUpOutlined } from "@ant-design/icons";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { appTheme } from "../../constants/theme";
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 export type StatCardAccent = "primary" | "success" | "warning" | "error" | "info" | "accent";
 
@@ -17,7 +17,7 @@ type StatCardProps = {
   value: string | number;
   icon?: ReactNode;
   subtitle?: string;
-  /** Semantic accent color driving the icon chip + top accent bar. Defaults to "primary". */
+  /** Semantic accent color for subtle icon tint. Defaults to "primary". */
   accent?: StatCardAccent;
   /** So sánh với kỳ trước, ví dụ +12% (xanh) hoặc -5% (đỏ). */
   trend?: StatCardTrend | null;
@@ -26,7 +26,7 @@ type StatCardProps = {
 };
 
 const ACCENT_MAP: Record<StatCardAccent, { fg: string; bg: string }> = {
-  primary: { fg: appTheme.colors.primary, bg: "#EFF6FF" },
+  primary: { fg: appTheme.colors.primary, bg: appTheme.colors.primarySoft },
   success: { fg: appTheme.colors.success, bg: "#F0FDF4" },
   warning: { fg: appTheme.colors.warning, bg: "#FFFBEB" },
   error: { fg: appTheme.colors.error, bg: "#FEF2F2" },
@@ -34,89 +34,128 @@ const ACCENT_MAP: Record<StatCardAccent, { fg: string; bg: string }> = {
   accent: { fg: appTheme.colors.accent, bg: "#FFF7ED" },
 };
 
-function StatCard({ title, value, icon, subtitle, accent = "primary", trend, index }: StatCardProps) {
+function StatCard({
+  title,
+  value,
+  icon,
+  subtitle,
+  accent = "primary",
+  trend,
+  index,
+}: StatCardProps) {
   const { fg, bg } = ACCENT_MAP[accent];
   const showTrend = trend && trend.percent !== null && trend.direction !== "flat";
-  const trendColor = trend?.direction === "up" ? appTheme.colors.success : appTheme.colors.error;
+  const isUp = trend?.direction === "up";
+  const trendColor = isUp ? appTheme.colors.success : appTheme.colors.error;
+  const trendBg = isUp ? "#F0FDF4" : "#FEF2F2";
 
   return (
     <Card
       className="hover-card entry-anim"
       style={
         {
-          borderRadius: appTheme.radius.lg,
+          borderRadius: appTheme.radius.md,
           border: `1px solid ${appTheme.colors.border}`,
           boxShadow: appTheme.shadow.card,
-          overflow: "hidden",
-          position: "relative",
+          background: appTheme.colors.surface,
+          height: "100%",
           "--i": index ?? 0,
-        } as React.CSSProperties
+        } as CSSProperties
       }
-      styles={{ body: { padding: "20px 22px" } }}
+      styles={{ body: { padding: "18px 20px" } }}
     >
-      {/* Top accent bar - reinforces semantic color at a glance */}
+      {/* Top row: Label + compact semantic icon */}
       <div
         style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 3,
-          background: fg,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          marginBottom: 10,
         }}
-      />
-
-      <Space align="start" style={{ width: "100%", justifyContent: "space-between" }}>
-        <div style={{ minWidth: 0 }}>
-          <Space size={8} align="center">
-            <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
-              {title}
-            </Text>
-            {showTrend ? (
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 2,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: trendColor,
-                }}
-              >
-                {trend!.direction === "up" ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
-                {trend!.percent}%
-              </span>
-            ) : null}
-          </Space>
-          <Title level={3} style={{ margin: "6px 0 4px", color: appTheme.colors.textPrimary, fontWeight: 800 }}>
-            {value}
-          </Title>
-          {subtitle ? (
-            <Text type="secondary" style={{ fontSize: 12.5 }}>
-              {subtitle}
-            </Text>
-          ) : null}
-        </div>
+      >
+        <Text
+          style={{
+            fontSize: 13,
+            fontWeight: 500,
+            color: appTheme.colors.textSecondary,
+          }}
+        >
+          {title}
+        </Text>
 
         {icon ? (
           <div
             style={{
-              width: 46,
-              height: 46,
-              borderRadius: appTheme.radius.md,
+              width: 34,
+              height: 34,
+              borderRadius: appTheme.radius.sm,
               background: bg,
+              color: fg,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: fg,
-              fontSize: 21,
+              fontSize: 16,
               flexShrink: 0,
             }}
           >
             {icon}
           </div>
         ) : null}
-      </Space>
+      </div>
+
+      {/* Main Metric */}
+      <div
+        className="tabular-nums"
+        style={{
+          fontSize: 26,
+          fontWeight: 700,
+          lineHeight: 1.2,
+          letterSpacing: "-0.02em",
+          color: appTheme.colors.textPrimary,
+          marginBottom: subtitle || showTrend ? 8 : 0,
+        }}
+      >
+        {value}
+      </div>
+
+      {/* Footer: Trend pill + subtitle */}
+      {subtitle || showTrend ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          {showTrend ? (
+            <span
+              className="tabular-nums"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 3,
+                fontSize: 12,
+                fontWeight: 600,
+                color: trendColor,
+                background: trendBg,
+                padding: "1px 7px",
+                borderRadius: appTheme.radius.sm,
+              }}
+            >
+              {isUp ? <ArrowUpOutlined style={{ fontSize: 10 }} /> : <ArrowDownOutlined style={{ fontSize: 10 }} />}
+              {trend!.percent}%
+            </span>
+          ) : null}
+
+          {subtitle ? (
+            <Text style={{ fontSize: 12.5, color: appTheme.colors.textSecondary }}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </div>
+      ) : null}
     </Card>
   );
 }

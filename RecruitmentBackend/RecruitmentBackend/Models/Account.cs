@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RecruitmentBackend.Models
 {
@@ -10,11 +11,19 @@ namespace RecruitmentBackend.Models
         
         [Required]
         [EmailAddress]
+        [MaxLength(256)]
         public string Email { get; set; }
         [Required]
         public string PasswordHash { get; set; }
         
-        public string Role { get; set; } // Admin, Recruiter, Candidate
+        [Required]
+        [MaxLength(450)]
+        public string RoleID { get; set; } = "3"; // 1: Admin, 2: Recruiter, 3: Candidate
+
+        [ForeignKey(nameof(RoleID))]
+        public virtual Role? RoleEntity { get; set; }
+
+        [MaxLength(50)]
         public string Status { get; set; } = "Active"; // Active, Banned
         
         public int AccessFailedCount { get; set; } = 0;

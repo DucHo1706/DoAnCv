@@ -1,79 +1,47 @@
 import {
+  Alert,
+  Button,
   Card,
+  DatePicker,
   Table,
   Typography,
-  message,
   Row,
   Col,
   Space,
   Select,
-  Tag,
+  message,
 } from "antd";
+import type { Dayjs } from "dayjs";
 import { useState, useEffect, useMemo } from "react";
 import PageContainer from "../../../../components/common/PageContainer";
 import TableToolbar from "../../../../components/common/TableToolbar";
 import StatCard from "../../../../components/common/StatCard";
+import EmptyState from "../../../../components/common/EmptyState";
 import { userService } from "../../services/userService";
 import { appTheme } from "../../../../constants/theme";
-import { HistoryOutlined, SecurityScanOutlined, RobotOutlined, UserOutlined } from "@ant-design/icons";
+import { DownloadOutlined, HistoryOutlined, SecurityScanOutlined, RobotOutlined, UserOutlined } from "@ant-design/icons";
 
 const { Text } = Typography;
-
-// Initial fallback mock log entries if backend database table is freshly initialized
-const initialFallbackLogs = [
-  {
-    auditLogID: "sys-init-1",
-    userEmail: "admin@system.com",
-    action: "Khởi tạo hệ thống",
-    target: "Bảo mật & Phân quyền AI Recruitment Panel",
-    ipAddress: "127.0.0.1",
-    createdAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-  },
-  {
-    auditLogID: "sys-init-2",
-    userEmail: "admin@system.com",
-    action: "Cập nhật phân quyền vai trò",
-    target: "Vai trò: Admin & Recruiter",
-    ipAddress: "127.0.0.1",
-    createdAt: new Date(Date.now() - 1000 * 60 * 90).toISOString(),
-  },
-  {
-    auditLogID: "sys-init-3",
-    userEmail: "hr@system.com",
-    action: "Huấn luyện AI (Apriori)",
-    target: "Mô hình Tương quan Kỹ năng",
-    ipAddress: "192.168.1.10",
-    createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-  },
-  {
-    auditLogID: "sys-init-4",
-    userEmail: "admin@system.com",
-    action: "Duyệt tin tuyển dụng",
-    target: "Tin tuyển dụng ID: JOB-2026-001",
-    ipAddress: "127.0.0.1",
-    createdAt: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
-  },
-];
 
 function AuditLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [searchText, setSearchText] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
 
   const fetchLogs = async () => {
     setLoading(true);
+    setFetchError(null);
     try {
       const data = await userService.getAuditLogs();
       const actualData = Array.isArray(data) ? data : data?.$values || [];
-      if (actualData.length === 0) {
-        setLogs(initialFallbackLogs);
-      } else {
-        setLogs(actualData);
-      }
+      setLogs(actualData);
     } catch (error) {
       console.error(error);
-      setLogs(initialFallbackLogs);
+      setLogs([]);
+      setFetchError("Không thể tải nhật ký hoạt động hệ thống từ máy chủ. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
@@ -93,6 +61,13 @@ function AuditLogsPage() {
 
       if (!matchesSearch) return false;
 
+      if (dateRange && dateRange[0] && dateRange[1]) {
+        const logDate = new Date(log.createdAt).getTime();
+        const start = dateRange[0].startOf("day").valueOf();
+        const end = dateRange[1].endOf("day").valueOf();
+        if (logDate < start || logDate > end) return false;
+      }
+
       if (selectedCategory === "auth") {
         return (log.action || "").toLowerCase().includes("đăng nhập") || (log.action || "").toLowerCase().includes("mật khẩu");
       }
@@ -108,7 +83,32 @@ function AuditLogsPage() {
 
       return true;
     });
-  }, [logs, searchText, selectedCategory]);
+  }, [logs, searchText, selectedCategory, dateRange]);
+
+  const handleExportCsv = () => {
+    if (filteredLogs.length === 0) {
+      message.warning("Không có nhật ký nào để xuất.");
+      return;
+    }
+    const headers = ["Thời gian", "Người thực hiện", "Hành động", "Đối tượng", "IP"];
+    const escapeCell = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredLogs.map((l) => [
+      l.createdAt ? new Date(l.createdAt).toLocaleString("vi-VN") : "",
+      l.userEmail || "",
+      l.action || "",
+      l.target || "",
+      l.ipAddress || "",
+    ]);
+    const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map(escapeCell).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    message.success(`Đã xuất ${filteredLogs.length} dòng nhật ký sang CSV.`);
+  };
 
   const getActionTagColor = (action: string) => {
     const act = action.toLowerCase();
@@ -198,6 +198,19 @@ function AuditLogsPage() {
     <PageContainer
       title="Nhật ký hoạt động hệ thống"
     >
+      {fetchError && (
+        <Alert
+          type="error"
+          showIcon
+          message={fetchError}
+          action={
+            <Button size="small" onClick={fetchLogs}>
+              Thử lại
+            </Button>
+          }
+          style={{ marginBottom: 16, borderRadius: 12 }}
+        />
+      )}
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col xs={24} sm={12} md={6}>
           <StatCard title="Tổng vết thao tác" value={logs.length} subtitle="Ghi nhận trên CSDL" accent="primary" index={0} />
@@ -220,17 +233,17 @@ function AuditLogsPage() {
           boxShadow: appTheme.shadow.card,
           borderRadius: 16,
         }}
-        bodyStyle={{ padding: 24 }}
+        styles={{ body: { padding: 24 } }}
       >
-        <Row gutter={[16, 16]} align="middle" style={{ marginBottom: 16 }}>
-          <Col xs={24} md={16}>
+        <Row gutter={[12, 12]} align="middle" style={{ marginBottom: 16 }}>
+          <Col xs={24} lg={10}>
             <TableToolbar
               searchPlaceholder="Tìm kiếm nhật ký theo email, hành động, đối tượng..."
               searchValue={searchText}
               onSearchChange={setSearchText}
             />
           </Col>
-          <Col xs={24} md={8}>
+          <Col xs={24} sm={12} lg={6}>
             <Select
               style={{ width: "100%" }}
               value={selectedCategory}
@@ -244,6 +257,20 @@ function AuditLogsPage() {
               ]}
             />
           </Col>
+          <Col xs={24} sm={12} lg={5}>
+            <DatePicker.RangePicker
+              style={{ width: "100%" }}
+              format="DD/MM/YYYY"
+              placeholder={["Từ ngày", "Đến ngày"]}
+              value={dateRange}
+              onChange={(vals) => setDateRange(vals)}
+            />
+          </Col>
+          <Col xs={24} lg={3} style={{ textAlign: "right" }}>
+            <Button icon={<DownloadOutlined />} onClick={handleExportCsv} style={{ borderRadius: 8 }}>
+              Xuất CSV
+            </Button>
+          </Col>
         </Row>
 
         <Table scroll={{ x: "max-content" }}
@@ -251,7 +278,14 @@ function AuditLogsPage() {
           dataSource={filteredLogs.map((log, idx) => ({ ...log, key: log.auditLogID || idx }))}
           loading={loading}
           pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: ["10", "20", "50"] }}
-          locale={{ emptyText: "Không tìm thấy vết thao tác nào trên hệ thống." }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                description="Chưa có nhật ký hoạt động"
+                hint="Các thao tác đăng nhập, duyệt tin và vận hành hệ thống sẽ được ghi nhận tại đây."
+              />
+            ),
+          }}
           style={{ fontFamily: appTheme.font.family }}
         />
       </Card>

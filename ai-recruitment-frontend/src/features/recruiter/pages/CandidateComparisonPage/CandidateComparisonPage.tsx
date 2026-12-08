@@ -1,9 +1,11 @@
 import { ArrowLeftOutlined, TeamOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Empty, Space, Spin, Tabs, Tag, Typography } from "antd";
+import { Alert, Button, Card, Skeleton, Space, Tabs, Tag, Typography } from "antd";
 import { useNavigate } from "react-router-dom";
+import EmptyState from "../../../../components/common/EmptyState";
 import PageContainer from "../../../../components/common/PageContainer";
 import { appTheme } from "../../../../constants/theme";
 import CandidateOverviewTab from "./components/CandidateOverviewTab";
+import ComparisonDecisionBar from "./components/ComparisonDecisionBar";
 import CompetencyAnalysisTab from "./components/CompetencyAnalysisTab";
 import CriteriaRankingTab from "./components/CriteriaRankingTab";
 import { useCandidateComparison } from "./hooks/useCandidateComparison";
@@ -29,11 +31,14 @@ function CandidateComparisonPage() {
       extra={backButton}
     >
       {loading ? (
-        <Card style={stateCardStyle}>
-          <div style={{ padding: appTheme.spacing.xxl, textAlign: "center" }}>
-            <Spin size="large" tip="Đang tải dữ liệu so sánh..." />
-          </div>
-        </Card>
+        <Space orientation="vertical" size="large" style={{ width: "100%" }}>
+          <Card style={stateCardStyle} styles={{ body: { padding: appTheme.spacing.md } }}>
+            <Skeleton active title={{ width: "35%" }} paragraph={{ rows: 1 }} />
+          </Card>
+          <Card style={stateCardStyle} styles={{ body: { padding: appTheme.spacing.lg } }}>
+            <Skeleton active paragraph={{ rows: 8 }} />
+          </Card>
+        </Space>
       ) : null}
 
       {loading === false && errorMessage.length > 0 ? (
@@ -41,7 +46,7 @@ function CandidateComparisonPage() {
           <Alert
             showIcon
             type="error"
-            message="Không thể mở trang so sánh"
+            title="Không thể mở trang so sánh"
             description={errorMessage}
           />
         </Card>
@@ -49,7 +54,7 @@ function CandidateComparisonPage() {
 
       {loading === false && errorMessage.length === 0 && comparisonData != null ? (
         comparisonData.candidates.length >= 2 ? (
-          <Space direction="vertical" size="large" style={{ width: "100%" }}>
+          <Space orientation="vertical" size="large" style={{ width: "100%" }}>
             <Card
               style={{
                 background: appTheme.colors.surface,
@@ -57,7 +62,7 @@ function CandidateComparisonPage() {
                 borderRadius: appTheme.radius.lg,
                 boxShadow: appTheme.shadow.card,
               }}
-              bodyStyle={{ padding: appTheme.spacing.md }}
+              styles={{ body: { padding: appTheme.spacing.md } }}
             >
               <Space wrap size="middle">
                 <div>
@@ -81,7 +86,7 @@ function CandidateComparisonPage() {
                 borderRadius: appTheme.radius.lg,
                 boxShadow: appTheme.shadow.card,
               }}
-              bodyStyle={{ padding: appTheme.spacing.lg }}
+              styles={{ body: { padding: appTheme.spacing.lg } }}
             >
               <Tabs
                 defaultActiveKey="overview"
@@ -109,6 +114,8 @@ function CandidateComparisonPage() {
                 ]}
               />
             </Card>
+
+            <ComparisonDecisionBar candidates={comparisonData.candidates} />
           </Space>
         ) : (
           <Card style={stateCardStyle}>
@@ -120,7 +127,7 @@ function CandidateComparisonPage() {
                 description="Cần ít nhất 2 ứng viên để thực hiện so sánh."
               />
             ) : (
-              <Empty description="Không có dữ liệu ứng viên để so sánh." />
+              <EmptyState description="Không có dữ liệu ứng viên để so sánh." />
             )}
           </Card>
         )

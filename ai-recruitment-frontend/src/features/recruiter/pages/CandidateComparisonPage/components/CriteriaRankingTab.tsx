@@ -24,7 +24,7 @@ import type {
   CandidateCriterionDefinition,
   CandidateCriterionResult,
   CandidateRankingItem,
-} from "../../../../../services/candidateComparisonService";
+} from "../../../services/candidateComparisonService";
 
 const { Paragraph, Text, Title } = Typography;
 

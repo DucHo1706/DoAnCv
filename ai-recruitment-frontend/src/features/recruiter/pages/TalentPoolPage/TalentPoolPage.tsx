@@ -1,4 +1,4 @@
-import { Avatar, Button, Card, Input, Select, Space, Table, Tag, Tooltip, Typography, Row, Col, Modal, message, Tabs } from "antd";
+import { Alert, Avatar, Button, Card, Input, Select, Space, Table, Tag, Tooltip, Typography, Row, Col, Modal, message, Tabs } from "antd";
 import {
   SearchOutlined,
   UserOutlined,
@@ -12,6 +12,7 @@ import {
   PlusOutlined,
 } from "@ant-design/icons";
 import PageContainer from "../../../../components/common/PageContainer";
+import EmptyState from "../../../../components/common/EmptyState";
 import { useTalentPool } from "./hooks/useTalentPool";
 import { talentPoolService, type TalentPoolCandidateDto } from "../../services/talentPoolService";
 import { appTheme } from "../../../../constants/theme";
@@ -41,6 +42,7 @@ export default function TalentPoolPage() {
     jobPositions,
     jobLevels,
     loading,
+    error,
     parseSkills,
     filteredCandidates,
     readyCount,
@@ -166,8 +168,7 @@ export default function TalentPoolPage() {
     {
       title: "Thao tác",
       key: "actions",
-      width: 350,
-      fixed: "right" as const,
+      width: 240,
       render: (_: any, record: TalentPoolCandidateDto) => (
         <Space size="small">
           <Button
@@ -196,7 +197,7 @@ export default function TalentPoolPage() {
                 const url = record.latestCvUrl.startsWith("http")
                   ? record.latestCvUrl
                   : `${window.location.origin}${record.latestCvUrl.startsWith("/") ? "" : "/"}${record.latestCvUrl}`;
-                window.open(url, "_blank");
+                window.open(url, "_blank", "noopener,noreferrer");
               }
             }}
           >
@@ -265,7 +266,20 @@ export default function TalentPoolPage() {
         items={[{ key: "saved", label: "Ứng viên đã lưu" }, { key: "search", label: "Tìm ứng viên" }]}
         style={{ marginBottom: 16 }}
       />
-      {activeView === "search" ? <CandidateSearchPage embedded /> : <Space direction="vertical" size="large" style={{ width: "100%" }}>
+      {activeView === "search" ? <CandidateSearchPage embedded /> : <Space orientation="vertical" size="large" style={{ width: "100%" }}>
+        {error && (
+          <Alert
+            type="error"
+            showIcon
+            title="Không thể tải dữ liệu Kho ứng viên tiềm năng"
+            description={error}
+            action={
+              <Button size="small" onClick={refreshTalentPool}>
+                Thử lại
+              </Button>
+            }
+          />
+        )}
         {/* Stat Cards Grid */}
         <Row gutter={[16, 16]}>
           <Col xs={24} sm={12} lg={6}>
@@ -448,6 +462,14 @@ export default function TalentPoolPage() {
             dataSource={filteredCandidates}
             rowKey={(record) => record.talentPoolCandidateId || record.candidateId}
             loading={loading}
+            locale={{
+              emptyText: (
+                <EmptyState
+                  description={hasActiveFilter ? "Không tìm thấy ứng viên phù hợp bộ lọc." : "Kho ứng viên tiềm năng hiện đang trống."}
+                  hint={hasActiveFilter ? "Thử xóa bớt bộ lọc để xem toàn bộ ứng viên đã lưu." : "Bạn có thể lưu ứng viên từ các chiến dịch tuyển dụng hoặc từ tab Tìm ứng viên."}
+                />
+              ),
+            }}
             pagination={{
               pageSize: 10,
               showSizeChanger: true,

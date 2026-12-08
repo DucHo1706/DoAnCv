@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RecruitmentBackend.Models
 {
@@ -7,7 +8,12 @@ namespace RecruitmentBackend.Models
     {
         [Key]
         public string CVID { get; set; } = Guid.NewGuid().ToString();
+
+        [MaxLength(450)]
         public string CandidateID { get; set; }
+
+        [ForeignKey(nameof(CandidateID))]
+        public virtual Candidate? Candidate { get; set; }
         
         public string FilePath { get; set; }
         public string RawText { get; set; }
@@ -20,7 +26,12 @@ namespace RecruitmentBackend.Models
         public double? YearsOfExperience { get; set; }
         public string? Certificates { get; set; } // Lưu chuỗi JSON
         public string? SourceType { get; set; }
+
+        [MaxLength(450)]
         public string? SourceDocumentId { get; set; }
+
+        [ForeignKey(nameof(SourceDocumentId))]
+        public virtual CvBuilderDocument? SourceDocument { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.Now;
     }

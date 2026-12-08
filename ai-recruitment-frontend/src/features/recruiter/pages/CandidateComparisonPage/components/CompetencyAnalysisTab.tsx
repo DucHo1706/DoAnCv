@@ -7,7 +7,7 @@ import {
 import { Alert, Card, Col, List, Row, Space, Tag, Typography } from "antd";
 import type { ReactNode } from "react";
 import { appTheme } from "../../../../../constants/theme";
-import type { CandidateRankingItem } from "../../../../../services/candidateComparisonService";
+import type { CandidateRankingItem } from "../../../services/candidateComparisonService";
 import { getAiArrayEmptyMessage } from "./aiDisplayMessages";
 import { comparisonCardStyle, comparisonScrollStyle } from "./comparisonStyles";
 

@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from unittest.mock import patch
 
-from services.scoring_service import (
+from services.scoring.scoring_service import (
     build_default_scoring_result,
     collect_reclassified_improvements,
     merge_analysis_improvements,
@@ -103,7 +103,7 @@ class ScoringEvidenceTests(unittest.TestCase):
             "evidenceSources": "SKILLS,EXPERIENCE",
         }]
         base = build_default_scoring_result(criteria, ["ASP.NET Core"], ["ASP.NET Core"])
-        with patch("nlp_processor.SKILL_ALIASES", {"dotnet core": "ASP.NET Core"}):
+        with patch("services.extraction.nlp_processor.SKILL_ALIASES", {"dotnet core": "ASP.NET Core"}):
             result = reconcile_structured_criteria(
                 base,
                 criteria,
@@ -470,7 +470,7 @@ class ScoringEvidenceTests(unittest.TestCase):
             "Phạm vi trách nhiệm cần làm rõ",
         )
 
-    @patch("services.scoring_service.generate_content_with_retry")
+    @patch("services.scoring.scoring_service.generate_content_with_retry")
     def test_language_review_does_not_depend_on_skill_mining_scope(self, mocked_generate):
         mocked_generate.return_value = "{}"
 

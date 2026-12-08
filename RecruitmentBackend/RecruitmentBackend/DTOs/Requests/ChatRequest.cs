@@ -11,9 +11,9 @@ namespace RecruitmentBackend.DTOs.Requests
 
     public class ChatRequest
     {
-        public string SessionId { get; set; }
-        public string Prompt { get; set; }
-        public string HistoryJson { get; set; }
+        public string? SessionId { get; set; }
+        public string? Prompt { get; set; }
+        public string? HistoryJson { get; set; }
         public IFormFile? File { get; set; }
         public string? JobId { get; set; }
     }

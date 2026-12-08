@@ -1,4 +1,4 @@
-import type { CandidateAiDataStatus } from "../../../../../services/candidateComparisonService";
+import type { CandidateAiDataStatus } from "../../../services/candidateComparisonService";
 
 export type CandidateAiArrayField =
   | "strengths"

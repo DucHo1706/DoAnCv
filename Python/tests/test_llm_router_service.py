@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from services import gemini_service
+from services.llm import gemini_service
 
 
 class LlmRouterServiceTests(unittest.TestCase):

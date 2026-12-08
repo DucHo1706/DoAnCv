@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Card, Table, Button, Tag, Space, Typography, message, Tooltip } from "antd";
 import { ReloadOutlined, InfoCircleOutlined, DollarOutlined } from "@ant-design/icons";
-import axiosClient from "../../../../../services/axiosClient";
+import axiosClient from "../../../../../core/api/axiosClient";
 
 const { Title, Paragraph, Text } = Typography;
 

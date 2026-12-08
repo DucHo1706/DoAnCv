@@ -44,9 +44,71 @@ namespace RecruitmentBackend.Data
         {
             base.OnModelCreating(modelBuilder);
 
+            // 1. Account & Role Normalization + Unique Constraints
+            modelBuilder.Entity<Role>()
+                .Property(r => r.Name)
+                .HasMaxLength(100);
+            modelBuilder.Entity<Role>()
+                .HasIndex(r => r.Name)
+                .IsUnique();
+
+            modelBuilder.Entity<Account>()
+                .Property(a => a.Email)
+                .HasMaxLength(256);
+            modelBuilder.Entity<Account>()
+                .HasIndex(a => a.Email)
+                .IsUnique();
+            modelBuilder.Entity<Account>()
+                .HasOne(a => a.RoleEntity)
+                .WithMany(r => r.Accounts)
+                .HasForeignKey(a => a.RoleID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Chặn xóa cứng Account kéo theo xóa hồ sơ Candidate/Recruiter (tránh Multiple Cascade Paths)
+            modelBuilder.Entity<Candidate>()
+                .HasOne(c => c.Account)
+                .WithOne(a => a.Candidate)
+                .HasForeignKey<Candidate>(c => c.AccountID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Recruiter>()
+                .HasOne(r => r.Account)
+                .WithOne(a => a.Recruiter)
+                .HasForeignKey<Recruiter>(r => r.AccountID)
+                .OnDelete(DeleteBehavior.Restrict);
+
             // Cấu hình Khóa chính phức hợp (Composite Key) cho bảng trung gian HR - Chi Nhánh
             modelBuilder.Entity<RecruiterBranch>()
                 .HasKey(rb => new { rb.RecruiterID, rb.BranchID });
+            modelBuilder.Entity<RecruiterBranch>()
+                .HasOne(rb => rb.Recruiter)
+                .WithMany(r => r.RecruiterBranches)
+                .HasForeignKey(rb => rb.RecruiterID)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<RecruiterBranch>()
+                .HasOne(rb => rb.Branch)
+                .WithMany()
+                .HasForeignKey(rb => rb.BranchID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<RecruiterBranch>()
+                .HasIndex(rb => rb.BranchID);
+
+            modelBuilder.Entity<Position>()
+                .HasOne(p => p.Category)
+                .WithMany(c => c.Positions)
+                .HasForeignKey(p => p.CategoryID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Liên kết Application với JobPosting & CandidateCV (Restrict để bảo vệ dữ liệu ứng tuyển và tránh MSG 1785)
+            modelBuilder.Entity<Application>()
+                .HasOne(a => a.JobPosting)
+                .WithMany()
+                .HasForeignKey(a => a.JobID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Application>()
+                .HasOne(a => a.CandidateCV)
+                .WithMany()
+                .HasForeignKey(a => a.CVID)
+                .OnDelete(DeleteBehavior.Restrict);
 
             // Liên kết 1-1 giữa Application và AIEvaluation
             modelBuilder.Entity<Application>()
@@ -129,9 +191,49 @@ namespace RecruitmentBackend.Data
                 .HasIndex(j => j.RecruiterID);
             modelBuilder.Entity<JobPosting>()
                 .HasIndex(j => j.BranchID);
+            modelBuilder.Entity<JobPosting>()
+                .HasIndex(j => j.PositionID);
+            modelBuilder.Entity<JobPosting>()
+                .HasOne(j => j.Recruiter)
+                .WithMany()
+                .HasForeignKey(j => j.RecruiterID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<JobPosting>()
+                .HasOne(j => j.Position)
+                .WithMany()
+                .HasForeignKey(j => j.PositionID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<JobPosting>()
+                .HasOne(j => j.Branch)
+                .WithMany()
+                .HasForeignKey(j => j.BranchID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<JobPosting>()
+                .HasOne(j => j.ApprovedByAccount)
+                .WithMany()
+                .HasForeignKey(j => j.ApprovedBy)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<JobPosting>()
+                .HasOne(j => j.Category)
+                .WithMany()
+                .HasForeignKey(j => j.CategoryID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<JobPosting>()
+                .HasOne(j => j.JobLevel)
+                .WithMany()
+                .HasForeignKey(j => j.JobLevelID)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<JobCriterion>()
+                .HasOne(jc => jc.CriterionGroup)
+                .WithMany()
+                .HasForeignKey(jc => jc.CriterionGroupId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             modelBuilder.Entity<Application>()
                 .HasIndex(a => a.AppliedAt);
+            modelBuilder.Entity<Application>()
+                .HasIndex(a => new { a.JobID, a.Status });
 
             modelBuilder.Entity<ApplicationStatusHistory>()
                 .HasOne(history => history.Application)
@@ -139,10 +241,33 @@ namespace RecruitmentBackend.Data
                 .HasForeignKey(history => history.ApplicationID)
                 .OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<ApplicationStatusHistory>()
+                .HasOne(history => history.ChangedByAccount)
+                .WithMany()
+                .HasForeignKey(history => history.ChangedByAccountID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<ApplicationStatusHistory>()
                 .HasIndex(history => new { history.ApplicationID, history.ChangedAtUtc });
             modelBuilder.Entity<ApplicationStatusHistory>()
                 .HasIndex(history => new { history.ChangedAtUtc, history.ToStatus });
 
+            modelBuilder.Entity<CandidateCV>()
+                .HasOne(cv => cv.Candidate)
+                .WithMany()
+                .HasForeignKey(cv => cv.CandidateID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<CandidateCV>()
+                .HasOne(cv => cv.SourceDocument)
+                .WithMany()
+                .HasForeignKey(cv => cv.SourceDocumentId)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<CandidateCV>()
+                .HasIndex(cv => cv.CandidateID);
+
+            modelBuilder.Entity<CvBuilderDocument>()
+                .HasOne(document => document.Candidate)
+                .WithMany()
+                .HasForeignKey(document => document.CandidateID)
+                .OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<CvBuilderDocument>()
                 .HasIndex(document => new { document.CandidateID, document.UpdatedAt });
             modelBuilder.Entity<CvBuilderDocument>()
@@ -152,8 +277,88 @@ namespace RecruitmentBackend.Data
                 .Property(document => document.SettingsJson)
                 .HasColumnType("nvarchar(max)");
 
+            modelBuilder.Entity<TalentPoolCandidate>()
+                .HasOne(tp => tp.Candidate)
+                .WithMany()
+                .HasForeignKey(tp => tp.CandidateID)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<TalentPoolCandidate>()
+                .HasOne(tp => tp.Recruiter)
+                .WithMany()
+                .HasForeignKey(tp => tp.RecruiterID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<TalentPoolCandidate>()
+                .HasOne(tp => tp.LatestCV)
+                .WithMany()
+                .HasForeignKey(tp => tp.LatestCVID)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<TalentPoolInteraction>()
+                .HasOne(i => i.TalentPoolCandidate)
+                .WithMany()
+                .HasForeignKey(i => i.TalentPoolCandidateID)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<TalentPoolInteraction>()
+                .HasOne(i => i.Application)
+                .WithMany()
+                .HasForeignKey(i => i.ApplicationID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<TalentPoolInteraction>()
+                .HasOne(i => i.JobPosting)
+                .WithMany()
+                .HasForeignKey(i => i.JobID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<TalentPoolInteraction>()
+                .HasOne(i => i.CreatedByRecruiter)
+                .WithMany()
+                .HasForeignKey(i => i.CreatedByRecruiterID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<EmailLog>()
+                .HasOne(e => e.Recruiter)
+                .WithMany()
+                .HasForeignKey(e => e.RecruiterID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<EmailLog>()
+                .HasOne(e => e.Candidate)
+                .WithMany()
+                .HasForeignKey(e => e.CandidateID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<EmailLog>()
+                .HasOne(e => e.Application)
+                .WithMany()
+                .HasForeignKey(e => e.ApplicationID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<EmailLog>()
+                .HasOne(e => e.JobPosting)
+                .WithMany()
+                .HasForeignKey(e => e.JobID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<EmailLog>()
+                .HasIndex(e => e.RecruiterID);
+            modelBuilder.Entity<EmailLog>()
+                .HasIndex(e => e.SentAt);
+
+            modelBuilder.Entity<AuditLog>()
+                .HasOne(al => al.Account)
+                .WithMany()
+                .HasForeignKey(al => al.AccountID)
+                .OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(al => al.AccountID);
             modelBuilder.Entity<AuditLog>()
                 .HasIndex(al => al.CreatedAt);
+
+            modelBuilder.Entity<SavedJob>()
+                .HasIndex(sj => new { sj.CandidateID, sj.JobID })
+                .IsUnique();
+
+            modelBuilder.Entity<Skill>()
+                .HasIndex(s => s.Name)
+                .IsUnique();
+
+            modelBuilder.Entity<Notification>()
+                .HasIndex(n => new { n.AccountID, n.IsRead, n.CreatedAt });
 
             // Cấu hình Kiểu Dữ liệu Decimal Precision chuẩn cho SQL Server / PostgreSQL
             modelBuilder.Entity<AIEvaluation>()

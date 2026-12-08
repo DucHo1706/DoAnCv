@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { message } from "antd";
-import dashboardService, { emptyHrDashboardStats } from "../../../../../services/dashboardService";
-import type { HrDashboardStats } from "../../../../../services/dashboardService";
+import dashboardService, { emptyHrDashboardStats } from "../../../../admin/services/dashboardService";
+import type { HrDashboardStats } from "../../../../admin/services/dashboardService";
 
 export interface RecruiterDashboardFilters {
   categoryId?: string | null;
@@ -64,7 +64,7 @@ export function useRecruiterDashboard(filters: RecruiterDashboardFilters = {}) {
 
   const carouselTitles = [
     "Thống kê Số năm Kinh nghiệm",
-    "Trình độ Học văn",
+    "Trình độ Học vấn",
     "Top 5 Trường Đại học",
   ];
 

@@ -1,6 +1,6 @@
 import unittest
 
-from services.section_segmentation_service import segment_cv_sections
+from services.extraction.section_segmentation_service import segment_cv_sections
 
 
 class SectionSegmentationServiceTests(unittest.TestCase):

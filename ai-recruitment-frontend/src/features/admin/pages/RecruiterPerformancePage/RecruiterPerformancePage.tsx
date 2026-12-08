@@ -188,7 +188,7 @@ export default function RecruiterPerformancePage() {
           <div style={{ fontSize: 11, color: appTheme.colors.textSecondary, marginTop: 2 }}>
             <span style={{ color: "#10B981" }}>{r.publishedJobs} đã đăng</span> ·{" "}
             <span style={{ color: "#F59E0B" }}>{r.pendingJobs} chờ</span> ·{" "}
-            <span style={{ color: "#EF4444" }}>{r.rejectedJobs} lỗi</span>
+            <span style={{ color: "#EF4444" }}>{r.rejectedJobs} bị từ chối</span>
           </div>
         </div>
       ),
@@ -411,7 +411,9 @@ export default function RecruiterPerformancePage() {
             <Descriptions.Item label="Buổi phỏng vấn">{selectedRecruiter.totalInterviews}</Descriptions.Item>
             <Descriptions.Item label="Trúng tuyển">{selectedRecruiter.hiredCount}</Descriptions.Item>
             <Descriptions.Item label="Điểm AI TB">
-              <Tag color="blue">{selectedRecruiter.avgMatchScore}%</Tag>
+              <Tag color="blue">
+                {selectedRecruiter.avgMatchScore > 0 ? `${selectedRecruiter.avgMatchScore}%` : "N/A"}
+              </Tag>
             </Descriptions.Item>
           </Descriptions>
         )}

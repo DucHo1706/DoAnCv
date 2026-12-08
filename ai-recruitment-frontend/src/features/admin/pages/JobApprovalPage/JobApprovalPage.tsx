@@ -3,13 +3,14 @@ import {
   StatusRunningIcon,
   StatusClosedIcon,
 } from "../../../../components/common/AppIcons";
-import { AppstoreOutlined, CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseOutlined, DollarOutlined, EyeOutlined, FileTextOutlined, FireOutlined, LockOutlined, SearchOutlined, StopOutlined, UnlockOutlined, UnorderedListOutlined, UserOutlined, DownloadOutlined, FlagOutlined, ClockCircleFilled, CheckCircleFilled, CloseCircleFilled, LockFilled, InboxOutlined, UndoOutlined } from "@ant-design/icons";
+import { AppstoreOutlined, CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseOutlined, DollarOutlined, EyeOutlined, FileTextOutlined, FireOutlined, LockOutlined, MoreOutlined, SearchOutlined, StopOutlined, UnlockOutlined, UnorderedListOutlined, UserOutlined, DownloadOutlined, FlagOutlined, ClockCircleFilled, CheckCircleFilled, CloseCircleFilled, LockFilled, InboxOutlined, UndoOutlined } from "@ant-design/icons";
 import {
   Button,
   Card,
   Col,
   Descriptions,
   Divider,
+  Dropdown,
   message,
   Modal,
   Row,
@@ -26,6 +27,7 @@ import {
   Alert,
   Skeleton,
 } from "antd";
+import type { MenuProps } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
@@ -547,68 +549,89 @@ function JobApprovalPage() {
     {
       title: "Thao tác",
       key: "actions",
-      width: 400,
-      fixed: "right" as const,
-      render: (_: unknown, record: PendingJobTableItem) => (
-        <Space size="small">
-          <Button icon={<EyeOutlined />} onClick={() => handleViewJob(record)} size="middle">
-            Xem
-          </Button>
-          {record.raw.status === "Pending" && (
-            <>
-              <Button
-                type="primary"
-                icon={<CheckOutlined />}
-                loading={approvingId === record.id}
-                disabled={approvingId !== null}
-                onClick={() => handleApproveJob(record)}
-                style={{ background: "#F97316", borderColor: "#F97316", fontWeight: 700 }}
-                size="middle"
-              >
-                Duyệt
-              </Button>
-              <Button
-                danger
-                icon={<CloseOutlined />}
-                disabled={approvingId !== null}
-                onClick={() => handleOpenReject(record)}
-                size="middle"
-              >
-                Từ chối
-              </Button>
-            </>
-          )}
-          {(record.raw.status === "Published" || record.raw.status === "Closed") && resolveJobLifecycle(record.raw) !== "Expired" && (
-            <Popconfirm
-              title={
-                record.raw.status === "Published"
-                  ? "Bạn có chắc muốn tạm ẩn tin này?"
-                  : "Mở hiển thị lại tin này?"
-              }
-              onConfirm={() => handleToggleStatus(record.id)}
-              okText="Đồng ý"
-              cancelText="Hủy"
-            >
-              <Button
-                icon={record.raw.status === "Published" ? <LockOutlined /> : <UnlockOutlined />}
-                danger={record.raw.status === "Published"}
-                size="middle"
-              >
-                {record.raw.status === "Published" ? "Tạm ẩn" : "Mở"}
-              </Button>
-            </Popconfirm>
-          )}
-          {record.raw.status === "Archived" ? (
-            <Popconfirm title="Khôi phục tin và chuyển về chờ duyệt?" onConfirm={() => handleRestore(record.id)} okText="Khôi phục" cancelText="Hủy">
-              <Button icon={<UndoOutlined />} size="middle">Khôi phục</Button>
-            </Popconfirm>
-          ) : (
-            <Popconfirm title="Lưu trữ tin này?" description="Dữ liệu ứng viên và kết quả AI vẫn được giữ nguyên." onConfirm={() => handleArchive(record.id)} okText="Lưu trữ" cancelText="Hủy">
-              <Button icon={<InboxOutlined />} size="middle">Lưu trữ</Button>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+      width: 195,
+      render: (_: unknown, record: PendingJobTableItem) => {
+        const moreItems: MenuProps["items"] = [];
+        if ((record.raw.status === "Published" || record.raw.status === "Closed") && resolveJobLifecycle(record.raw) !== "Expired") {
+          moreItems.push({
+            key: "toggle",
+            icon: record.raw.status === "Published" ? <LockOutlined /> : <UnlockOutlined />,
+            danger: record.raw.status === "Published",
+            label: record.raw.status === "Published" ? "Tạm ẩn tin" : "Mở hiển thị lại",
+            onClick: () =>
+              Modal.confirm({
+                title: record.raw.status === "Published" ? "Bạn có chắc muốn tạm ẩn tin này?" : "Mở hiển thị lại tin này?",
+                okText: "Đồng ý",
+                cancelText: "Hủy",
+                onOk: () => handleToggleStatus(record.id),
+              }),
+          });
+        }
+        if (record.raw.status === "Archived") {
+          moreItems.push({
+            key: "restore",
+            icon: <UndoOutlined />,
+            label: "Khôi phục về chờ duyệt",
+            onClick: () =>
+              Modal.confirm({
+                title: "Khôi phục tin và chuyển về chờ duyệt?",
+                okText: "Khôi phục",
+                cancelText: "Hủy",
+                onOk: () => handleRestore(record.id),
+              }),
+          });
+        } else {
+          moreItems.push({
+            key: "archive",
+            icon: <InboxOutlined />,
+            label: "Lưu trữ tin",
+            onClick: () =>
+              Modal.confirm({
+                title: "Lưu trữ tin này?",
+                content: "Dữ liệu ứng viên và kết quả AI vẫn được giữ nguyên.",
+                okText: "Lưu trữ",
+                cancelText: "Hủy",
+                onOk: () => handleArchive(record.id),
+              }),
+          });
+        }
+
+        return (
+          <Space size={6} wrap={false}>
+            <Tooltip title="Xem chi tiết">
+              <Button icon={<EyeOutlined />} onClick={() => handleViewJob(record)} size="small" style={{ borderRadius: 8 }} />
+            </Tooltip>
+            {record.raw.status === "Pending" && (
+              <>
+                <Button
+                  type="primary"
+                  icon={<CheckOutlined />}
+                  loading={approvingId === record.id}
+                  disabled={approvingId !== null}
+                  onClick={() => handleApproveJob(record)}
+                  style={{ background: "#2563EB", borderColor: "#2563EB", fontWeight: 600, borderRadius: 8 }}
+                  size="small"
+                >
+                  Duyệt
+                </Button>
+                <Tooltip title="Từ chối tin">
+                  <Button
+                    danger
+                    icon={<CloseOutlined />}
+                    disabled={approvingId !== null}
+                    onClick={() => handleOpenReject(record)}
+                    size="small"
+                    style={{ borderRadius: 8 }}
+                  />
+                </Tooltip>
+              </>
+            )}
+            <Dropdown menu={{ items: moreItems }} trigger={["click"]} placement="bottomRight">
+              <Button icon={<MoreOutlined />} size="small" style={{ borderRadius: 8 }} />
+            </Dropdown>
+          </Space>
+        );
+      },
     },
   ];
 

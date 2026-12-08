@@ -4,14 +4,18 @@ export const appTheme = {
     primary: "#2563EB",
     primaryHover: "#1D4ED8",
     primaryActive: "#1E40AF",
+    primarySoft: "#EFF6FF",
 
     // 60% - Màu Nền Trung Tính (Neutral Background & Surface)
     background: "#F8FAFC",
     surface: "#FFFFFF",
+    surfaceMuted: "#F8FAFC",
+    surfaceHover: "#F1F5F9",
     border: "#E2E8F0",
 
     textPrimary: "#0F172A",
     textSecondary: "#64748B",
+    textMuted: "#94A3B8",
 
     // 10% - Màu Nhấn (Accent & Highlights)
     accent: "#F97316", // Amber Orange làm màu nhấn chính (CTA đặc biệt, AI Highlight, Match Score)
@@ -22,11 +26,11 @@ export const appTheme = {
   },
 
   font: {
-    family: `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`,
-    size: 15,
+    family: `'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`,
+    size: 14,
     sizeSm: 13,
-    sizeLg: 17,
-    sizeXl: 22,
+    sizeLg: 16,
+    sizeXl: 20,
     weightNormal: 400,
     weightMedium: 500,
     weightSemibold: 600,
@@ -50,14 +54,14 @@ export const appTheme = {
   },
 
   shadow: {
-    card: "0 1px 2px rgba(15, 23, 42, 0.06)",
-    dropdown: "0 8px 24px rgba(15, 23, 42, 0.12)",
-    panel: "0 8px 24px rgba(15, 23, 42, 0.08)",
+    card: "0 1px 2px rgba(15, 23, 42, 0.04)",
+    dropdown: "0 8px 24px rgba(15, 23, 42, 0.10)",
+    panel: "0 4px 16px rgba(15, 23, 42, 0.06)",
   },
 
   layout: {
-    siderWidth: 240,
-    headerHeight: 64,
-    contentMaxWidth: 1600,
+    siderWidth: 256,
+    headerHeight: 60,
+    contentMaxWidth: 1440,
   },
 };

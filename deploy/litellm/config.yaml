@@ -1,0 +1,59 @@
+model_list:
+  # ============================================================
+  # Nhóm model chính: "recruit-ai" (1 tên gọi duy nhất cho Python)
+  # Ưu tiên Groq tốc độ siêu nhanh (~0.5s) -> xoay model Groq -> OpenRouter Free -> Ollama Local
+  # ============================================================
+
+  # 1. Groq Primary (Qwen 3.8 27B - ~0.5s, tiếng Việt & JSON rất tốt)
+  - model_name: recruit-ai
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+
+  # 2. Groq Dự phòng #1 (GPT-OSS 20B - ~0.6s)
+  - model_name: recruit-ai-fallback-groq-20b
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+
+  # 3. Groq Dự phòng #2 (GPT-OSS 120B - mạnh, ~2.5s)
+  - model_name: recruit-ai-fallback-groq-120b
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  # 4. OpenRouter Dự phòng #3 (nhóm model miễn phí tự động xoay trên OpenRouter)
+  - model_name: recruit-ai-fallback-openrouter-free
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # 5. Ollama Local Dự phòng #4 (100% cục bộ, không bao giờ lỗi 429)
+  - model_name: recruit-ai-local
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: os.environ/OLLAMA_API_BASE
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 1
+  timeout: 15
+  allowed_fails: 2
+  cooldown_time: 60
+  fallbacks:
+    - recruit-ai:
+        - recruit-ai-fallback-groq-20b
+        - recruit-ai-fallback-groq-120b
+        - recruit-ai-fallback-openrouter-free
+        - recruit-ai-local
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 15
+  cache: true
+  cache_params:
+    type: local
+    ttl: 300
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

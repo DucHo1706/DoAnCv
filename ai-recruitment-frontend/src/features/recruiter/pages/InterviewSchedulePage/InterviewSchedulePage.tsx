@@ -30,7 +30,7 @@ import {
   DeleteOutlined,
 } from "@ant-design/icons";
 import PageContainer from "../../../../components/common/PageContainer";
-import { recruitmentService, type InterviewScheduleDto } from "../../../../services/recruitmentService";
+import { recruitmentService, type InterviewScheduleDto } from "../../services/recruitmentService";
 import dayjs from "dayjs";
 import "dayjs/locale/vi";
 import { useNavigate } from "react-router-dom";
@@ -428,9 +428,9 @@ export default function InterviewSchedulePage() {
             {/* 7-Day Columns Layout */}
             <div
               style={{
-                display: "flex",
-                gap: 12,
-                overflowX: "auto",
+                display: "grid",
+                gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+                gap: 8,
                 paddingBottom: 16,
                 minHeight: 520,
               }}
@@ -443,15 +443,14 @@ export default function InterviewSchedulePage() {
                   <div
                     key={day.toString()}
                     style={{
-                      flex: 1,
-                      minWidth: 175,
+                      minWidth: 0,
                       display: "flex",
                       flexDirection: "column",
                       background: "#FFFFFF",
                       borderRadius: 12,
                       border: isToday ? "2px solid #2563EB" : "1px solid #E2E8F0",
                       overflow: "hidden",
-                      boxShadow: isToday ? "0 8px 30px rgba(37, 99, 235, 0.12)" : "0 4px 12px rgba(0,0,0,0.02)",
+                      boxShadow: isToday ? "0 8px 30px rgba(37, 99, 235, 0.12)" : "0 4px 12px rgba(15, 23, 42, 0.04)",
                       transition: "all 0.2s ease",
                     }}
                   >

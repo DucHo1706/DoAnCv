@@ -4,5 +4,11 @@ __pycache__/
 .env
 .git/
 scratch/
+tests/
+test_data/
+tools/
+*.md
 _temp_*
 _compare.txt
+runtime-data/
+.pytest_cache/
