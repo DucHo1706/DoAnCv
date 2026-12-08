@@ -16,6 +16,7 @@ namespace RecruitmentBackend.Models
         [ForeignKey("CVID")]
         public virtual CandidateCV CandidateCV { get; set; }
         
+        [MaxLength(50)]
         public string Status { get; set; } = "Applied"; 
         public DateTime AppliedAt { get; set; } = DateTime.Now;
         public virtual AIEvaluation AIEvaluation { get; set; }

@@ -75,56 +75,43 @@ Every page that fetches or displays data (tables, dashboards, candidate/job list
 
 ---
 
-## 10. Page Architecture Rules (discovered from full codebase audit — 2026-07-27)
+## 10. Page Architecture & Role Structure Rules (Updated post-refactor)
 
-These rules were extracted after auditing all 30+ TSX pages to prevent repeating the structural mistakes found in `ApplicationManagementPage`.
+### 10.1 5-Role Feature Structure (`src/features/`)
+- `src/features/` MUST contain **exactly 5 Role folders**:
+  - `admin/` — Quản trị hệ thống, duyệt tin, dashboard tổng, audit logs, quản lý danh mục & tài khoản.
+  - `auth/` — Đăng nhập, đăng ký, quên mật khẩu, xác thực.
+  - `candidate/` — Hồ sơ ứng viên, CV Builder, lịch sử ứng tuyển, kết quả phân tích CV, lịch phỏng vấn ứng viên.
+  - `public/` — Trang chủ, danh sách & chi tiết việc làm công khai, cẩm nang, chính sách.
+  - `recruiter/` — Chiến dịch tuyển dụng, quản lý ứng viên theo chiến dịch, Talent Pool, so sánh ứng viên, email, lịch phỏng vấn HR, phân tích hiệu suất.
+- Shared infrastructure belongs in `src/core/`:
+  - `src/core/api/axiosClient.ts` — single Axios instance (no separate `src/services/` folder).
+  - `src/core/auth/ProtectedRoute.tsx` & `redirectGuard.ts` — route guards and safe internal redirect checks.
+  - `src/core/realtime/signalrManager.ts` — shared SignalR connection manager (`subscribeToHub`).
+  - `src/core/utils/safeJson.ts` — safe JSON parsing.
+- **Avoid Barrel Files (Vite 7):** Do NOT create re-export `index.ts` files for services or components; import directly from the concrete module path.
 
-### 10.1 One Route = One Page = One Responsibility
-- **NEVER** use a state variable (e.g., `selectedJobId`, `selectedTab`) to conditionally render two completely different screens inside a single component. That is two pages masquerading as one.
-- **Pattern to follow (Admin side):** `JobApprovalPage` handles jobs list. `CandidateDetailPage` handles candidate details. Each has its own URL. Each is independently loadable, bookmarkable, and refreshable.
-- **Violation found:** `ApplicationManagementPage.tsx` (1,779 lines, 67KB) uses `selectedJobId === null ? renderJobCampaigns() : renderApplicationsList()` — two completely different screens on one URL `/recruiter/applications`. This MUST be split into:
+### 10.2 One Route = One Page = One Responsibility
+- **NEVER** use a state variable (e.g., `selectedJobId`, `selectedTab`) to conditionally render two completely different screens inside a single component.
+- Follow the pattern:
   - `/recruiter/applications` → `JobCampaignListPage` (danh sách chiến dịch)
   - `/recruiter/applications/:jobId` → `CampaignApplicationsPage` (ứng viên của 1 chiến dịch)
 
-### 10.2 Hook Size Limit — 300 Lines Max
-- A single custom hook must not exceed **300 lines**. If it does, it is combining concerns that belong in separate hooks.
-- **Violation found:** `useApplicationManagement.ts` is **634 lines** and manages: job list data, application data, ranking/comparison, kanban state, reject modal state, schedule modal state, SignalR connection — all in one hook. Split into:
-  - `useJobCampaigns.ts` — job list, stats, filter, sort, pagination
-  - `useCampaignApplications.ts` — applications, ranking, kanban, filters
-  - `useRejectModal.ts` — reject flow (or inline inside page)
-  - `useScheduleModal.ts` — schedule flow (or inline inside page)
+### 10.3 Hook Size Limit — 300 Lines Max
+- A single custom hook must not exceed **300 lines**. If it does, split by concern (e.g., `useJobCampaigns.ts`, `useCampaignApplications.ts`, `useRejectModal.ts`, `useScheduleModal.ts`).
 
-### 10.3 Never Call React Hooks Inside Non-Component Functions or IIFEs
-- **Critical violation found in `ApplicationManagementPage.tsx` line 1671:**
-  ```tsx
-  {(() => {
-    useEffect(() => { ... }, [scheduleModalOpen]);  // ❌ ILLEGAL — Rules of Hooks
-    return <Form>...</Form>;
-  })()}
-  ```
-- `useEffect`, `useState`, `useMemo`, and all other hooks MUST ONLY be called at the top level of a React function component or a custom hook. Never inside callbacks, IIFE, conditional blocks, loops, or helper functions.
-- **Fix:** Extract the schedule modal body into its own component `<ScheduleModalContent />` and move the `useEffect` there.
+### 10.4 Never Call React Hooks Inside Non-Component Functions or IIFEs
+- `useEffect`, `useState`, `useMemo`, and all other hooks MUST ONLY be called at the top level of a React function component or a custom hook. Never inside callbacks, IIFEs, conditional blocks, loops, or helper functions.
 
-### 10.4 URL State > Component State for Navigation Context
-- If a user can "navigate into" a sub-context (e.g., clicking into a job campaign to see its applicants), that context MUST be reflected in the URL via route params (`/recruiter/applications/:jobId`), not via a `useState` variable.
-- **Why:** Current implementation breaks browser back button, refresh, and copy-paste URL sharing. The job campaign list page reinitializes its state on every render because there is no URL-based hydration.
-- **Current workaround (still wrong):** `useApplicationManagement.ts` line 23–26 reads `window.location.search` directly instead of using `useParams()` or `useSearchParams()` — this is brittle and bypasses React Router's reactivity.
+### 10.5 URL State > Component State for Navigation Context
+- If a user can "navigate into" a sub-context (e.g., clicking into a job campaign to see its applicants), reflect that context in the URL via route params (`useParams()` / `useSearchParams()`), never via `window.location.search` or local `useState`.
 
-### 10.5 Component File Size Limit — 500 Lines Max
-- A single TSX component file must not exceed **500 lines**. Beyond that, extract sub-components.
-- **Violations found (audit results):**
-  | File | Lines | Action Required |
-  |---|---|---|
-  | `ApplicationManagementPage.tsx` | 1,779 | Split into 2 pages + extract modals |
-  | `JobApprovalPage.tsx` | 1,153 | Extract `JobDetailDrawer`, `RejectModal`, `GridView`, `TableView` |
-  | `CandidateProfilePage.tsx` | ~900 | Already partially extracted to tabs — continue |
-  | `MainLayout.tsx` | 796 | Extract `SideNav`, `NotificationPopover`, `ProfileDropdown` |
-- **How to split:** Extract each logical chunk (Table view, Grid view, Detail modal/drawer, sub-filters) into its own file within a `components/` subfolder inside the page directory.
+### 10.6 Component File Size Limit — 500 Lines Max
+- A single TSX component file must not exceed **500 lines**. Extract logical chunks (Table view, Grid view, Detail modal/drawer, sub-filters) into a `components/` subfolder within the feature directory.
 
-### 10.6 No Inline onMouseEnter/onMouseLeave Style Mutations
-- **Violations found in:** `ApplicationManagementPage.tsx` (Kanban cards), `CandidateProfilePage.tsx`, `ApplicationTrendChart.tsx`, `TopCandidateLeaderboard.tsx`, `JobDetailContent.tsx`
-- Avoid `onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"}` — these bypass React's rendering, cause inconsistent state, and defeat reduced-motion support.
-- **Use instead:** CSS classes from `index.css` (`.hover-card`, `.entry-anim`) or Ant Design's `hoverable` card prop. The design system's `.hover-card` class in `index.css` already implements the correct `transform` + `box-shadow` transition with `prefers-reduced-motion` fallback.
+### 10.7 No Inline onMouseEnter/onMouseLeave Style Mutations
+- Avoid `onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"}` — these bypass React rendering and break `prefers-reduced-motion`.
+- **Use instead:** CSS classes from `index.css` (`.hover-card`, `.entry-anim`) or Ant Design's `hoverable` card prop.
 
 ---
 

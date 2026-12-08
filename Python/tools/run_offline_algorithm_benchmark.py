@@ -28,22 +28,22 @@ if str(PYTHON_ROOT) not in sys.path:
 if str(TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(TOOLS_ROOT))
 
-import nlp_processor  # noqa: E402
+from services.extraction import nlp_processor  # noqa: E402
 from generate_offline_benchmark import (  # noqa: E402
     DEFAULT_CATALOG,
     DEFAULT_OUTPUT as DEFAULT_DATASET_DIR,
     build_dataset,
     write_dataset,
 )
-from services.apriori_service import AprioriAlgorithm  # noqa: E402
-from services.criterion_validation_service import validate_criteria  # noqa: E402
-from services.huim_service import TwoPhaseHUIM  # noqa: E402
-from services.scoring_service import (  # noqa: E402
+from services.mining.apriori_service import AprioriAlgorithm  # noqa: E402
+from services.scoring.criterion_validation_service import validate_criteria  # noqa: E402
+from services.mining.huim_service import TwoPhaseHUIM  # noqa: E402
+from services.scoring.scoring_service import (  # noqa: E402
     reconcile_structured_criteria,
     reconcile_timeline_criteria,
 )
-from services.section_segmentation_service import segment_cv_sections  # noqa: E402
-from services.timeline_service import extract_experience_timeline  # noqa: E402
+from services.extraction.section_segmentation_service import segment_cv_sections  # noqa: E402
+from services.extraction.timeline_service import extract_experience_timeline  # noqa: E402
 
 
 DEFAULT_REPORT_DIR = PYTHON_ROOT / "test_data" / "offline_benchmark" / "results"

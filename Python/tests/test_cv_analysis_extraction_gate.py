@@ -2,8 +2,8 @@ import json
 import unittest
 from unittest.mock import patch
 
-from services import cv_analysis_service
-from services.document_layout_service import DocumentExtractionResult
+from services.scoring import cv_analysis_service
+from services.extraction.document_layout_service import DocumentExtractionResult
 
 
 class CvAnalysisExtractionGateTests(unittest.TestCase):
@@ -32,9 +32,9 @@ class CvAnalysisExtractionGateTests(unittest.TestCase):
 
     def test_score_stops_before_resume_validation_and_nlp_when_extraction_is_unsafe(self):
         with patch(
-            "services.cv_analysis_service.doc_parser_service.extract_document_from_file",
+            "services.scoring.cv_analysis_service.doc_parser_service.extract_document_from_file",
             return_value=self._unsafe_extraction(),
-        ), patch("services.cv_analysis_service.scoring_service.is_document_a_resume") as validate_resume:
+        ), patch("services.scoring.cv_analysis_service.scoring_service.is_document_a_resume") as validate_resume:
             result = cv_analysis_service.score_resume_sync(
                 file_bytes=b"unsafe-scan",
                 filename="cv.png",
@@ -73,7 +73,7 @@ class CvAnalysisExtractionGateTests(unittest.TestCase):
         }
 
         with patch(
-            "services.cv_analysis_service.scoring_service.generate_cv_language_review",
+            "services.scoring.cv_analysis_service.scoring_service.generate_cv_language_review",
             return_value=generated_review,
         ) as generate_review:
             result = cv_analysis_service.build_language_review_for_extraction(
@@ -95,7 +95,7 @@ class CvAnalysisExtractionGateTests(unittest.TestCase):
         }
 
         with patch(
-            "services.cv_analysis_service.scoring_service.generate_cv_language_review",
+            "services.scoring.cv_analysis_service.scoring_service.generate_cv_language_review",
         ) as generate_review:
             result = cv_analysis_service.build_language_review_for_extraction(
                 cv_text="KINH NGHIỆM " * 30,

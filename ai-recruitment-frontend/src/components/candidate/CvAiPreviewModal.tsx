@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { Modal, Upload, Button, Typography, Space, Alert, Radio, Select } from "antd";
 import { CloseOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
-import axiosClient from "../../services/axiosClient";
-import { cvBuilderService, type CvBuilderDocumentSummary } from "../../features/candidate-portal/services/cvBuilderService";
-import type { BuilderSettings, CvBuilderValues } from "../../features/candidate-portal/pages/CvBuilderPage/CvBuilderPage";
-import { buildCvBuilderText } from "../../features/candidate-portal/utils/cvBuilderText";
+import axiosClient from "../../core/api/axiosClient";
+import { cvBuilderService, type CvBuilderDocumentSummary } from "../../features/candidate/services/cvBuilderService";
+import type { BuilderSettings, CvBuilderValues } from "../../features/candidate/pages/CvBuilderPage/CvBuilderPage";
+import { buildCvBuilderText } from "../../features/candidate/utils/cvBuilderText";
 
 const { Title, Paragraph } = Typography;
 const { Dragger } = Upload;

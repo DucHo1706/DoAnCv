@@ -1,6 +1,6 @@
 import unittest
 
-from services.criterion_validation_service import parse_and_validate_criteria, validate_criteria
+from services.scoring.criterion_validation_service import parse_and_validate_criteria, validate_criteria
 
 
 class CriterionValidationServiceTests(unittest.TestCase):

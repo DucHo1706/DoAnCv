@@ -7,8 +7,8 @@ import {
   SendOutlined,
   FileTextOutlined,
 } from "@ant-design/icons";
-import { jobService } from "../../../../../services/jobService";
-import type { JobDto } from "../../../../../services/jobService";
+import { jobService } from "../../../services/jobService";
+import type { JobDto } from "../../../services/jobService";
 import { talentPoolService } from "../../../services/talentPoolService";
 import type {
   TalentPoolDetailDto,
@@ -17,7 +17,7 @@ import type {
   TalentPoolSuggestedJobDto,
 } from "../../../services/talentPoolService";
 
-import type { CategoryDto } from "../../../../../services/jobService";
+import type { CategoryDto } from "../../../services/jobService";
 
 export function useTalentPoolDetail() {
   const navigate = useNavigate();

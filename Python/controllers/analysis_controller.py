@@ -1,11 +1,15 @@
 from fastapi import APIRouter, UploadFile, File, Form, Request, HTTPException
 from dtos.request_dtos import LazyAnalysisRequest
-from services import cv_analysis_service, interview_service, scoring_service
-from services.criterion_validation_service import parse_and_validate_criteria
+from services.scoring import cv_analysis_service
+
+from services.llm import interview_service
+from services.scoring import scoring_service
+from services.scoring.criterion_validation_service import parse_and_validate_criteria
 from utils.logger import logger
 from utils.rate_limiter import check_ip_rate_limit
 from utils.error_handler import get_user_friendly_error_message
 from starlette.concurrency import run_in_threadpool
+from services.extraction import nlp_processor
 import time
 
 router = APIRouter()
@@ -92,8 +96,12 @@ async def extract_cv(file: UploadFile = File(...)):
         is_resume, reason = scoring_service.is_document_a_resume(cv_text)
         if not is_resume:
             return {"status": "invalid_document", "message": reason}
-        info = nlp_processor.extract_information(cv_text)
-        timeline = cv_analysis_service.extract_experience_timeline(cv_text, info.get("skills", []))
+        info = await run_in_threadpool(nlp_processor.extract_information, cv_text)
+        timeline = await run_in_threadpool(
+            cv_analysis_service.extract_experience_timeline,
+            cv_text,
+            info.get("skills", []),
+        )
         return {
             "status": "success",
             "message": "Đã trích xuất CV thành công.",
@@ -196,16 +204,21 @@ async def analyze_cv_preview(
         check_ip_rate_limit(request, cooldown_seconds=10.0, max_requests_per_minute=10)
         
         file_bytes = await file.read()
-        res = cv_analysis_service.preview_resume_sync(
+        if not cv_text.strip():
+            _validate_upload_shape(file_bytes, file.filename or "")
+        res = await run_in_threadpool(
+            cv_analysis_service.preview_resume_sync,
             file_bytes=file_bytes,
-            filename=file.filename,
-            content_type=file.content_type,
+            filename=file.filename or "",
+            content_type=file.content_type or "",
             job_description=job_description,
             job_title=job_title,
             company_name=company_name,
             cv_text_override=cv_text.strip() or None
         )
         return res
+    except ValueError as error:
+        return {"status": "error", "message": str(error)}
     except HTTPException as he:
         raise he
     except Exception as e:

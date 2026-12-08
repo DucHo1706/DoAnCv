@@ -5,8 +5,11 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-from services import apriori_service, huim_service
-from services.skill_mining_guard import canonicalize_transactions_with_indices
+from services.mining import apriori_service
+
+
+from services.mining import huim_service
+from services.mining.skill_mining_guard import canonicalize_transactions_with_indices
 
 
 class SkillMiningPipelineTests(unittest.TestCase):

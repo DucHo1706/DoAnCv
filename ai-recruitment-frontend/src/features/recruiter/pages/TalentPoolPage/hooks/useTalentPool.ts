@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { message } from "antd";
 import { talentPoolService } from "../../../services/talentPoolService";
 import type { TalentPoolCandidateDto } from "../../../services/talentPoolService";
-import { jobService, type JobDto, type CategoryDto } from "../../../../../services/jobService";
+import { jobService, type JobDto, type CategoryDto } from "../../../services/jobService";
 
 export function useTalentPool() {
   const navigate = useNavigate();
@@ -20,10 +20,12 @@ export function useTalentPool() {
   const [jobs, setJobs] = useState<JobDto[]>([]);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchData = async () => {
     try {
       setLoading(true);
+      setError(null);
       const [candidatesData, jobsData, categoriesData] = await Promise.all([
         talentPoolService.getTalentPoolCandidates(),
         jobService.getMyJobs(),
@@ -32,10 +34,10 @@ export function useTalentPool() {
       setTalentPoolCandidates(candidatesData);
       setJobs(Array.isArray(jobsData) ? jobsData : (jobsData as any)?.$values || []);
       setCategories(Array.isArray(categoriesData) ? categoriesData : (categoriesData as any)?.$values || []);
-    } catch (error: any) {
+    } catch (err: any) {
       const errorMessage =
-        error?.response?.data?.message || "Không thể tải dữ liệu Ngân hàng Ứng viên.";
-      message.error(errorMessage);
+        err?.response?.data?.message || "Không thể tải dữ liệu Kho ứng viên tiềm năng.";
+      setError(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -216,6 +218,7 @@ export function useTalentPool() {
     jobPositions,
     jobLevels,
     loading,
+    error,
     parseSkills,
     formatDate,
     filteredCandidates,

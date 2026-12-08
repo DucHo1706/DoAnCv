@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
-import { Avatar, Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Typography, message } from "antd";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Avatar, Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Typography, message } from "antd";
 import { EyeOutlined, PlusOutlined, SearchOutlined, UserOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
+import EmptyState from "../../../../components/common/EmptyState";
+import { appTheme } from "../../../../constants/theme";
 import { talentPoolService, type CandidateDiscoveryResultDto } from "../../services/talentPoolService";
 import { useRecruitmentMetadata } from "../../hooks/useRecruitmentMetadata";
 
@@ -10,8 +12,11 @@ const { Text } = Typography;
 
 export default function CandidateSearchPage({ embedded = false }: { embedded?: boolean }) {
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<CandidateDiscoveryResultDto[]>([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [keyword, setKeyword] = useState("");
   const [skill, setSkill] = useState("");
   const [minYears, setMinYears] = useState<number | null>(null);
@@ -22,28 +27,37 @@ export default function CandidateSearchPage({ embedded = false }: { embedded?: b
   const navigate = useNavigate();
   const { categories, positions } = useRecruitmentMetadata();
 
-  const search = async () => {
+  const search = useCallback(async (targetPage = page, targetPageSize = pageSize) => {
     try {
       setLoading(true);
+      setError(null);
       const data = await talentPoolService.searchDiscoverableCandidates({
         keyword: keyword.trim() || undefined,
         skill: skill.trim() || undefined,
         minYearsOfExperience: minYears ?? undefined,
         minAiScore: minScore ?? undefined,
-        page: 1,
-        pageSize: 50,
+        page: targetPage,
+        pageSize: targetPageSize,
       });
       setResults(data.items || []);
       setTotal(data.total || 0);
-    } catch (error: any) {
-      message.error(error?.response?.data?.message || "Không thể tìm ứng viên lúc này.");
+      setPage(data.page || targetPage);
+      setPageSize(data.pageSize || targetPageSize);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || "Không thể tìm ứng viên lúc này. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
+  }, [keyword, skill, minYears, minScore, page, pageSize]);
+
+  const handleTriggerSearch = () => {
+    setPage(1);
+    void search(1, pageSize);
   };
 
   useEffect(() => {
-    void search();
+    void search(1, 10);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const parseSkills = (value: string) => {
@@ -157,25 +171,58 @@ export default function CandidateSearchPage({ embedded = false }: { embedded?: b
 
   const content = (
     <>
-      <Card style={{ borderRadius: 16, marginBottom: 20 }}>
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          message="Lỗi tìm kiếm ứng viên"
+          description={error}
+          action={
+            <Button size="small" type="primary" onClick={() => void search(page, pageSize)}>
+              Thử lại
+            </Button>
+          }
+          style={{ marginBottom: 16, borderRadius: appTheme.radius.md }}
+        />
+      )}
+      <Card style={{ borderRadius: appTheme.radius.lg, marginBottom: 20, border: `1px solid ${appTheme.colors.border}` }}>
         <Row gutter={[12, 12]} align="middle">
-          <Col xs={24} md={7}><Input placeholder="Tên, chuyên môn, địa điểm" value={keyword} onChange={(e) => setKeyword(e.target.value)} onPressEnter={search} allowClear /></Col>
-          <Col xs={24} md={5}><Input placeholder="Kỹ năng (VD: .NET)" value={skill} onChange={(e) => setSkill(e.target.value)} onPressEnter={search} allowClear /></Col>
+          <Col xs={24} md={7}><Input placeholder="Tên, chuyên môn, địa điểm" value={keyword} onChange={(e) => setKeyword(e.target.value)} onPressEnter={handleTriggerSearch} allowClear /></Col>
+          <Col xs={24} md={5}><Input placeholder="Kỹ năng (VD: .NET)" value={skill} onChange={(e) => setSkill(e.target.value)} onPressEnter={handleTriggerSearch} allowClear /></Col>
           <Col xs={12} md={4}><InputNumber min={0} max={80} style={{ width: "100%" }} placeholder="Kinh nghiệm từ" value={minYears} onChange={setMinYears} /></Col>
           <Col xs={12} md={4}><InputNumber min={0} max={100} style={{ width: "100%" }} placeholder="Điểm AI cao nhất từ" value={minScore} onChange={setMinScore} /></Col>
-          <Col xs={24} md={4}><Button type="primary" block icon={<SearchOutlined />} onClick={search} loading={loading}>Tìm kiếm</Button></Col>
+          <Col xs={24} md={4}><Button type="primary" block icon={<SearchOutlined />} onClick={handleTriggerSearch} loading={loading} style={{ borderRadius: appTheme.radius.sm }}>Tìm kiếm</Button></Col>
         </Row>
       </Card>
-      <Card style={{ borderRadius: 16 }}>
-        <Table scroll={{ x: "max-content" }}
+      <Card style={{ borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}` }}>
+        <Table
+          scroll={{ x: "max-content" }}
           rowKey="candidateId"
           columns={columns}
           dataSource={results}
           loading={loading}
-          pagination={false}
-          locale={{ emptyText: "Chưa có hồ sơ phù hợp." }}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50],
+            showTotal: (t, range) => `Hiển thị ${range[0]}–${range[1]} / ${t} hồ sơ`,
+            onChange: (nextPage, nextPageSize) => {
+              setPage(nextPage);
+              setPageSize(nextPageSize);
+              void search(nextPage, nextPageSize);
+            },
+          }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                description="Chưa tìm thấy hồ sơ phù hợp"
+                hint="Thử điều chỉnh từ khóa, kỹ năng hoặc mức kinh nghiệm tối thiểu."
+              />
+            ),
+          }}
         />
-        <Text type="secondary" style={{ display: "block", marginTop: 12 }}>Tìm thấy {total} hồ sơ</Text>
       </Card>
       <Modal
         title="Lưu ứng viên vào Talent Pool"

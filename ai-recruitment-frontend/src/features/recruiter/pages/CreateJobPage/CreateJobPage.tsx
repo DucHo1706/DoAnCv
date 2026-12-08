@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
 import { jobService, jobPositionService, branchService } from "../../services/jobService";
-import axiosClient from "../../../../services/axiosClient";
+import axiosClient from "../../../../core/api/axiosClient";
 import type {
   BranchDto,
   CategoryDto,
@@ -51,6 +51,7 @@ function CreateJobPage() {
   const isEditing = Boolean(editingJobId);
   const isReposting = Boolean(repostSourceId);
   const [submitting, setSubmitting] = useState(false);
+  const saveAsDraftRef = useRef(false);
 
   // Dropdown data từ API
   const [categories, setCategories] = useState<CategoryDto[]>([]);
@@ -97,8 +98,9 @@ function CreateJobPage() {
           return result.length ? result : undefined;
         };
         form.setFieldsValue({
+          title: (job as any).rawTitle || "",
           categoryPath: findPath(Array.isArray(cateData) ? cateData : cateData?.$values || [], job.category?.id),
-          jobLevelPath: findPath(Array.isArray(levelData) ? levelData : levelData?.$values || [], job.jobLevel?.id),
+          jobLevelId: job.jobLevel?.id,
           positionId: job.position?.id,
           branchId: job.branch?.id,
           salaryRange: job.salaryRange,
@@ -189,7 +191,30 @@ function CreateJobPage() {
     }, 350);
   };
 
-  // Hàm xây dựng dữ liệu cho Cascader (Lĩnh vực & Cấp bậc)
+  // Helper tìm đường dẫn đầy đủ của Category (từ gốc tới nhánh hiện tại)
+  const findCategoryPath = useCallback(
+    (targetId?: string | null): string[] | undefined => {
+      if (!targetId) return undefined;
+      const byId = new Map(categories.map((item) => [item.id, item]));
+      const result: string[] = [];
+      let current = byId.get(targetId);
+      while (current) {
+        result.unshift(current.id);
+        current = current.parentId ? byId.get(current.parentId) : undefined;
+      }
+      return result.length ? result : undefined;
+    },
+    [categories],
+  );
+
+  // Helper lấy tên ngắn của Category để hiển thị cạnh Position
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    categories.forEach((c) => map.set(c.id, c.name));
+    return map;
+  }, [categories]);
+
+  // Hàm xây dựng dữ liệu cho Cascader (Lĩnh vực & Chuyên ngành)
   const buildCascaderData = (items: any[], parentId: string | null = null): any[] => {
     return items
       .filter((item) => item.parentId === parentId)
@@ -204,42 +229,105 @@ function CreateJobPage() {
   };
 
   const categoryOptions = useMemo(() => buildCascaderData(categories), [categories]);
-  const jobLevelOptions = useMemo(() => buildCascaderData(jobLevels), [jobLevels]);
 
-  // Theo dõi sự thay đổi của Lĩnh vực để lọc Vị trí
+  // Cấp bậc dạng OptGroup 1-click (không cho chọn nhầm tên Nhóm cha)
+  const groupedJobLevelOptions = useMemo(() => {
+    const parents = jobLevels.filter((item) => !item.parentId);
+    const groups: any[] = [];
+    parents.forEach((parent) => {
+      const children = jobLevels.filter((item) => item.parentId === parent.id);
+      if (children.length > 0) {
+        groups.push({
+          label: parent.name,
+          options: children.map((child) => ({
+            label: child.name,
+            value: child.id,
+          })),
+        });
+      } else {
+        groups.push({ label: parent.name, value: parent.id });
+      }
+    });
+    return groups;
+  }, [jobLevels]);
+
+  // Theo dõi sự thay đổi của Lĩnh vực để lọc Vị trí (nhưng KHÔNG khóa ô Vị trí)
   const selectedCategoryPath = Form.useWatch("categoryPath", form);
   const selectedCategoryId =
     selectedCategoryPath && selectedCategoryPath.length > 0
       ? selectedCategoryPath[selectedCategoryPath.length - 1]
       : null;
 
-  // Danh sách vị trí tự động thay đổi dựa theo Lĩnh vực HR chọn
-  const filteredPositions = useMemo(() => {
-    let filtered = positions.filter((p: any) => p.isActive);
-    if (selectedCategoryId) {
-      filtered = filtered.filter((p: any) => p.categoryId === selectedCategoryId);
+  // Lấy toàn bộ ID con của category đang chọn (chọn nhóm cha vẫn thấy hết vị trí của nhánh con)
+  const matchingCategoryIds = useMemo(() => {
+    if (!selectedCategoryId) return null;
+    const set = new Set<string>([selectedCategoryId]);
+    let added = true;
+    while (added) {
+      added = false;
+      categories.forEach((c) => {
+        if (c.parentId && set.has(c.parentId) && !set.has(c.id)) {
+          set.add(c.id);
+          added = true;
+        }
+      });
     }
-    return filtered;
-  }, [positions, selectedCategoryId]);
+    return set;
+  }, [categories, selectedCategoryId]);
+
+  const filteredPositions = useMemo(() => {
+    const activePositions = positions.filter((p) => p.isActive);
+    if (!matchingCategoryIds) return activePositions;
+    const matched = activePositions.filter(
+      (p) => p.categoryId && matchingCategoryIds.has(p.categoryId),
+    );
+    return matched.length > 0 ? matched : activePositions;
+  }, [positions, matchingCategoryIds]);
+
+  const positionSelectOptions = useMemo(
+    () =>
+      filteredPositions.map((p) => {
+        const catName = p.categoryId ? categoryNameById.get(p.categoryId) : undefined;
+        return {
+          value: p.id,
+          label: catName ? `${p.name} — ${catName}` : p.name,
+        };
+      }),
+    [filteredPositions, categoryNameById],
+  );
+
+  // Khi HR chọn Vị trí trước → Tự động điền Lĩnh vực & Chuyên ngành tương ứng
+  const handlePositionChange = (positionId: string) => {
+    const picked = positions.find((p) => p.id === positionId);
+    if (picked?.categoryId) {
+      const path = findCategoryPath(picked.categoryId);
+      if (path && path.length > 0) {
+        form.setFieldValue("categoryPath", path);
+      }
+    }
+  };
 
   // ── Tạo tin tuyển dụng ────────────────────────────────
   const handleCreateJob = async (values: any) => {
     try {
+      const isDraftSubmit = saveAsDraftRef.current;
+      saveAsDraftRef.current = false;
+
       const payload: any = {
+        title: values.title?.trim() || null,
         positionId: values.positionId,
         branchId: values.branchId,
         categoryId: values.categoryPath
           ? values.categoryPath[values.categoryPath.length - 1]
           : null,
-        jobLevelId: values.jobLevelPath
-          ? values.jobLevelPath[values.jobLevelPath.length - 1]
-          : null,
+        jobLevelId: values.jobLevelId || null,
         description: values.description,
         requirements: values.requirements,
         salaryRange: values.salaryRange,
         startDate: values.startDate ? dayjs(values.startDate).format("YYYY-MM-DD") : null,
         deadline: values.deadline ? dayjs(values.deadline).format("YYYY-MM-DD") : null,
         maxCandidates: values.maxCandidates ?? null,
+        saveAsDraft: isDraftSubmit,
         criteria: values.criteria.map((criterion: any, index: number) => ({
           ...criterion,
           criterionType: criterionGroups.find((group) => group.id === criterion.criterionGroupId)?.evaluationMode || criterion.criterionType || "CUSTOM",
@@ -267,7 +355,11 @@ function CreateJobPage() {
         message.success(response?.message || "Đã cập nhật và gửi lại tin để duyệt");
       } else {
         const response = await jobService.createJob(payload as any);
-        message.success("Tạo tin tuyển dụng thành công, bài đang chờ duyệt");
+        message.success(
+          isDraftSubmit
+            ? "Đã lưu bản nháp tin tuyển dụng!"
+            : "Tạo tin tuyển dụng thành công, bài đang chờ duyệt",
+        );
         localStorage.removeItem(draftKey);
         navigate(response?.id ? `/recruiter/jobs/${response.id}` : "/recruiter/jobs");
         return;
@@ -296,52 +388,68 @@ function CreateJobPage() {
     >
       <Form form={form} layout="vertical" onFinish={handleCreateJob} onValuesChange={saveDraft}>
         <Card>
+          <Form.Item
+            label="Tiêu đề tin tuyển dụng"
+            name="title"
+            tooltip="Đặt tiêu đề cụ thể để phân biệt khi nhiều HR cùng tuyển một vị trí (ví dụ: Senior .NET Backend Developer - Chi nhánh HCM). Nếu bỏ trống, hệ thống sẽ dùng tên Vị trí chuẩn."
+          >
+            <Input
+              maxLength={250}
+              showCount
+              placeholder="Ví dụ: Senior .NET Backend Developer – Chi nhánh TP.HCM (Hybrid)"
+            />
+          </Form.Item>
+
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} md={12}>
               <Form.Item
-                label="Lĩnh vực & Chuyên ngành"
-                name="categoryPath"
-                rules={[{ required: true, message: "Vui lòng chọn lĩnh vực" }]}
+                label="Vị trí tuyển dụng (Chuẩn hóa)"
+                name="positionId"
+                rules={[{ required: true, message: "Vui lòng chọn vị trí" }]}
+                tooltip="Gõ tìm thẳng tên vị trí (vd: Backend, Tester, Sales...). Khi bạn chọn vị trí, Lĩnh vực & Chuyên ngành sẽ tự động điền tương ứng."
               >
-                <Cascader
-                  options={categoryOptions}
-                  placeholder="Ví dụ: Công nghệ thông tin > Khoa học máy tính"
-                  changeOnSelect
+                <Select
+                  placeholder="Gõ tìm vị trí tuyển dụng (ví dụ: Backend Developer...)"
+                  showSearch
+                  allowClear
                   loading={dropdownLoading}
+                  onChange={handlePositionChange}
+                  filterOption={(input, option) =>
+                    String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
+                  }
+                  options={positionSelectOptions}
                 />
               </Form.Item>
             </Col>
-            <Col span={12}>
+            <Col xs={24} md={12}>
               <Form.Item
                 label="Cấp bậc (Level)"
-                name="jobLevelPath"
+                name="jobLevelId"
                 rules={[{ required: true, message: "Vui lòng chọn cấp bậc" }]}
               >
-                <Cascader
-                  options={jobLevelOptions}
-                  placeholder="Ví dụ: Chuyên viên > Junior"
-                  changeOnSelect
+                <Select
+                  placeholder="Chọn cấp bậc (Intern, Junior, Senior, Manager...)"
+                  showSearch
+                  optionFilterProp="label"
                   loading={dropdownLoading}
+                  options={groupedJobLevelOptions}
                 />
               </Form.Item>
             </Col>
           </Row>
 
           <Form.Item
-            label="Vị trí tuyển dụng"
-            name="positionId"
-            rules={[{ required: true, message: "Vui lòng chọn vị trí" }]}
-            tooltip="Bạn phải chọn Lĩnh vực trước, danh sách vị trí sẽ hiển thị tương ứng."
+            label="Lĩnh vực & Chuyên ngành"
+            name="categoryPath"
+            rules={[{ required: true, message: "Vui lòng chọn lĩnh vực" }]}
+            tooltip="Tự động điền khi bạn chọn Vị trí, hoặc bạn có thể chọn trước để thu gọn danh sách vị trí."
           >
-            <Select
-              placeholder="Chọn vị trí tuyển dụng"
-              showSearch
+            <Cascader
+              options={categoryOptions}
+              placeholder="Tự động điền theo Vị trí hoặc chọn thủ công..."
+              changeOnSelect
+              allowClear
               loading={dropdownLoading}
-              disabled={!selectedCategoryId}
-              filterOption={(input, option) =>
-                (option?.label ?? "").toLowerCase().includes(input.toLowerCase())
-              }
-              options={filteredPositions.map((p: any) => ({ label: p.name, value: p.id }))}
             />
           </Form.Item>
 
@@ -590,12 +698,31 @@ function CreateJobPage() {
         </Card>
 
         <Card style={{ marginTop: 24, position: "sticky", bottom: 0, zIndex: 10 }}>
-          <Space>
-            <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={submitting}>
+          <Space wrap>
+            <Button
+              type="primary"
+              htmlType="submit"
+              icon={<SaveOutlined />}
+              loading={submitting}
+              onClick={() => {
+                saveAsDraftRef.current = false;
+              }}
+            >
               {isReposting
                 ? "Tạo đợt mới và gửi duyệt"
                 : isEditing ? "Lưu và gửi duyệt lại" : "Gửi duyệt tin"}
             </Button>
+            {!isReposting && (
+              <Button
+                loading={submitting}
+                onClick={() => {
+                  saveAsDraftRef.current = true;
+                  form.submit();
+                }}
+              >
+                Lưu bản nháp
+              </Button>
+            )}
             <Button
               onClick={() => navigate(
                 isReposting && repostSourceId

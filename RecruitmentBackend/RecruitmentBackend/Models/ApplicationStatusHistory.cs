@@ -27,6 +27,9 @@ namespace RecruitmentBackend.Models
         [MaxLength(450)]
         public string? ChangedByAccountID { get; set; }
 
+        [ForeignKey(nameof(ChangedByAccountID))]
+        public virtual Account? ChangedByAccount { get; set; }
+
         [MaxLength(100)]
         public string Source { get; set; } = "System";
     }

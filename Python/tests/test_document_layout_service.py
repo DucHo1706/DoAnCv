@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from docx import Document
 
-from services.document_layout_service import (
+from services.extraction.document_layout_service import (
     ExtractionCandidate,
     LayoutBlock,
     _order_blocks_for_reading,
@@ -15,7 +15,7 @@ from services.document_layout_service import (
     get_available_ocr_language,
     score_text_quality,
 )
-import services.document_layout_service as layout_service
+import services.extraction.document_layout_service as layout_service
 
 
 class DocumentLayoutServiceTests(unittest.TestCase):
@@ -80,14 +80,14 @@ HỌC VẤN
 
     def test_ocr_language_does_not_silently_use_english_when_vietnamese_pack_is_missing(self):
         layout_service._OCR_LANGUAGE_CACHE = None
-        with patch("services.document_layout_service.pytesseract.get_languages", return_value=["eng", "osd"]):
+        with patch("services.extraction.document_layout_service.pytesseract.get_languages", return_value=["eng", "osd"]):
             with self.assertRaisesRegex(RuntimeError, "vie"):
                 get_available_ocr_language()
         layout_service._OCR_LANGUAGE_CACHE = None
 
     def test_ocr_uses_vietnamese_and_english_when_both_are_installed(self):
         layout_service._OCR_LANGUAGE_CACHE = None
-        with patch("services.document_layout_service.pytesseract.get_languages", return_value=["vie", "eng", "osd"]):
+        with patch("services.extraction.document_layout_service.pytesseract.get_languages", return_value=["vie", "eng", "osd"]):
             self.assertEqual(get_available_ocr_language(), "vie+eng")
         layout_service._OCR_LANGUAGE_CACHE = None
 

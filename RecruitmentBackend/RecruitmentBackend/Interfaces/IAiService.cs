@@ -11,7 +11,6 @@ namespace RecruitmentBackend.Interfaces
         Task<AiMatchingResponse> GetMatchingScoreFromTextAsync(string cvText, string jobDescription, string criteriaJson);
         Task<(bool IsValid, string Message)> ValidateCvAsync(byte[] fileBytes, string fileName, string contentType);
         Task<CvExtractionResponse> ExtractCvAsync(byte[] fileBytes, string fileName, string contentType);
-        Task<bool> SyncSkillsToAiAsync(List<string> skills);
         Task<bool> TrainAprioriAsync(
             List<List<string>> transactions,
             string? domain = null,

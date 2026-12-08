@@ -2,6 +2,7 @@ import { LockOutlined, MailOutlined } from "@ant-design/icons";
 import { Button, Form, Input, Typography, message } from "antd";
 import { useNavigate } from "react-router-dom";
 import { authService } from "../services/authService";
+import { getSafeRedirectPath } from "../../../core/auth/redirectGuard";
 import { useState } from "react";
 
 const { Title, Paragraph, Link, Text } = Typography;
@@ -19,15 +20,7 @@ function LoginPage() {
 
       const queryParams = new URLSearchParams(window.location.search);
       const redirectUrl = queryParams.get("redirect");
-
-      // Kiểm tra Vai trò (Role) do Backend trả về để điều hướng cho đúng
-      if (response.role === "Admin") {
-        navigate(redirectUrl || "/admin/dashboard");
-      } else if (response.role === "Recruiter") {
-        navigate(redirectUrl || "/recruiter/dashboard");
-      } else {
-        navigate(redirectUrl || "/candidate/dashboard");
-      }
+      navigate(getSafeRedirectPath(redirectUrl, response.role), { replace: true });
     } catch (error: any) {
       console.error("Lỗi đăng nhập:", error);
       messageApi.error(

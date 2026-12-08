@@ -17,8 +17,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { appTheme } from "../../constants/theme";
-import { userService } from "../../features/admin-settings/services/userService";
-import { jobService } from "../../features/jobs/services/jobService";
+import { userService } from "../../features/admin/services/userService";
+import { jobService } from "../../features/recruiter/services/jobService";
 
 const { Text } = Typography;
 
@@ -75,7 +75,7 @@ const NAV_ITEMS: ResultItem[] = [
     icon: <BranchesOutlined />,
     title: "Chi nhánh",
     subtitle: "Cơ cấu tổ chức",
-    path: "/admin/branches",
+    path: "/admin/organization?tab=branches",
     keywords: "chi nhánh branch địa điểm",
   },
   {
@@ -84,7 +84,7 @@ const NAV_ITEMS: ResultItem[] = [
     icon: <AppstoreOutlined />,
     title: "Lĩnh vực ngành nghề",
     subtitle: "Cơ cấu tổ chức",
-    path: "/admin/categories",
+    path: "/admin/organization?tab=categories",
     keywords: "lĩnh vực ngành nghề category",
   },
   {
@@ -93,7 +93,7 @@ const NAV_ITEMS: ResultItem[] = [
     icon: <ApartmentOutlined />,
     title: "Cấp bậc công việc",
     subtitle: "Cơ cấu tổ chức",
-    path: "/admin/job-levels",
+    path: "/admin/organization?tab=job-levels",
     keywords: "cấp bậc job level",
   },
   {
@@ -102,7 +102,7 @@ const NAV_ITEMS: ResultItem[] = [
     icon: <ApartmentOutlined />,
     title: "Vị trí công việc",
     subtitle: "Cơ cấu tổ chức",
-    path: "/admin/job-positions",
+    path: "/admin/organization?tab=job-positions",
     keywords: "vị trí công việc position",
   },
   {

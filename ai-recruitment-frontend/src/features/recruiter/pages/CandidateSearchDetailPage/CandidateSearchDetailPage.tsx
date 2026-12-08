@@ -4,7 +4,7 @@ import { ArrowLeftOutlined, FilePdfOutlined, MailOutlined, UserOutlined } from "
 import { useNavigate, useParams } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
 import { talentPoolService, type CandidateDiscoveryResultDto, type CandidatePublicCvDto } from "../../services/talentPoolService";
-import { createCvBuilderPdf } from "../../../candidate-portal/utils/createCvBuilderPdf";
+import { createCvBuilderPdf } from "../../../candidate/utils/createCvBuilderPdf";
 import { getSourcingStageLabel } from "../../../../utils/statusLabels";
 import { useRecruitmentMetadata } from "../../hooks/useRecruitmentMetadata";
 

@@ -7,6 +7,10 @@ namespace RecruitmentBackend.DTOs.Responses
     {
         public string Id { get; set; } = string.Empty;
         public string Title { get; set; } = string.Empty;
+        public string PositionName { get; set; } = string.Empty;
+        public string CategoryName { get; set; } = string.Empty;
+        public string JobLevelName { get; set; } = string.Empty;
+        public DateTime? Deadline { get; set; }
         public string Company { get; set; } = string.Empty;
         public string Salary { get; set; } = string.Empty;
         public string Location { get; set; } = string.Empty;

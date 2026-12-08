@@ -1,12 +1,14 @@
-import axiosClient from "../../../services/axiosClient";
+import axiosClient from "../../../core/api/axiosClient";
 
 export interface JobDto {
   id: string;
+  title?: string;
+  rawTitle?: string;
   description: string;
   requirements: string;
   position: JobPositionDto;
   branch: BranchDto;
-  category?: { id: string; name: string } | null;
+  category?: { id: string; name: string; parentId?: string | null } | null;
   recruiter?: { id: string; name: string; email: string } | null;
   salaryRange: string;
   isActive: boolean;
@@ -26,27 +28,56 @@ export interface JobDto {
   campaignGroupId?: string | null;
   recruitmentRound?: number;
   criteria?: JobCriterionDto[];
+  daysSincePosted?: number;
+  daysRemaining?: number | null;
+  totalApplications?: number;
+  unreadCount?: number;
+  reviewedCount?: number;
+  interviewCount?: number;
+  offerCount?: number;
+  rejectedCount?: number;
+  highFitCount?: number;
+  averageFitScore?: number | null;
 }
 
 export interface RecruiterCampaignSummaryDto {
   id: string;
+  title?: string;
   status: string;
   lifecycleStatus: string;
   createdAt: string;
   startDate?: string | null;
   deadline?: string | null;
+  daysSincePosted?: number;
+  daysRemaining?: number | null;
+  isExpired?: boolean;
   viewCount: number;
   recruitmentRound: number;
   position?: { id: string; name: string } | null;
-  category?: { id: string; name: string } | null;
+  category?: { id: string; name: string; parentId?: string | null } | null;
   branch?: { id: string; name: string } | null;
   jobLevel?: { id: string; name: string } | null;
-  stats: {
+  totalApplications?: number;
+  unreadCount?: number;
+  reviewedCount?: number;
+  interviewCount?: number;
+  offerCount?: number;
+  rejectedCount?: number;
+  highFitCount?: number;
+  averageFitScore?: number | null;
+  stats?: {
     total: number;
     newApplications: number;
+    unreadCount?: number;
+    reviewedCount?: number;
     interviewing: number;
+    interviewCount?: number;
     offers: number;
+    offerCount?: number;
     hired: number;
+    rejectedCount?: number;
+    highFitCount?: number;
+    averageFitScore?: number | null;
   };
 }
 
@@ -60,6 +91,7 @@ export interface CategoryDto {
 export interface JobPositionDto {
   id: string;
   name: string;
+  categoryId?: string | null;
   isActive: boolean;
 }
 
@@ -130,6 +162,14 @@ export const jobService = {
     return response.data;
   },
 
+  async getPublishedJobCount(): Promise<number> {
+    const response = await axiosClient.get<{ totalCount?: number; TotalCount?: number }>(
+      "/jobs/published",
+      { params: { pageIndex: 1, pageSize: 1 } }
+    );
+    return Number(response.data?.totalCount ?? response.data?.TotalCount ?? 0);
+  },
+
   async getMyJobs() {
     const response = await axiosClient.get<JobDto[]>("/jobs/my-jobs");
     return response.data;
@@ -172,6 +212,11 @@ export const jobService = {
 
   async repostJob(id: string, payload: RepostJobPayload) {
     const response = await axiosClient.post(`/jobs/${id}/repost`, payload);
+    return response.data;
+  },
+
+  async cloneJob(id: string) {
+    const response = await axiosClient.post(`/jobs/${id}/clone`);
     return response.data;
   },
 
@@ -232,6 +277,11 @@ export const jobService = {
 
   async toggleRecruiterJobStatus(id: string) {
     const response = await axiosClient.put(`/jobs/${id}/toggle-status-recruiter`);
+    return response.data;
+  },
+
+  async deleteJob(id: string) {
+    const response = await axiosClient.delete(`/jobs/${id}`);
     return response.data;
   },
 };

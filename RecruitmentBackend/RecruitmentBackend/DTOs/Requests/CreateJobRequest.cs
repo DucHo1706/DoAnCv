@@ -1,4 +1,4 @@
-﻿﻿using System;
+﻿﻿﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
@@ -6,6 +6,8 @@ namespace RecruitmentBackend.DTOs.Requests
 {
     public class CreateJobRequest
     {
+        [MaxLength(250, ErrorMessage = "Tiêu đề tin tuyển dụng tối đa 250 ký tự")]
+        public string? Title { get; set; }
         [Required(ErrorMessage = "Vui lòng chọn Vị trí")] public string PositionId { get; set; }
         [Required(ErrorMessage = "Vui lòng chọn Chi nhánh")] public string BranchId { get; set; }
         public string? CategoryId { get; set; }
@@ -17,6 +19,7 @@ namespace RecruitmentBackend.DTOs.Requests
         public DateTime? StartDate { get; set; }
         public DateTime? Deadline { get; set; }
         public int? MaxCandidates { get; set; }
+        public bool SaveAsDraft { get; set; } = false;
     }
 
     public class JobCriterionRequest

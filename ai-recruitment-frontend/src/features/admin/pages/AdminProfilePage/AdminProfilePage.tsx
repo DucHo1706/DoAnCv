@@ -26,8 +26,8 @@ import {
   HistoryOutlined,
 } from "@ant-design/icons";
 import PageContainer from "../../../../components/common/PageContainer";
-import axiosClient from "../../../../services/axiosClient";
-import { authService } from "../../../../services/authService";
+import axiosClient from "../../../../core/api/axiosClient";
+import { authService } from "../../../auth/services/authService";
 import { appTheme } from "../../../../constants/theme";
 
 const { Title, Text, Paragraph } = Typography;
@@ -37,7 +37,9 @@ export default function AdminProfilePage() {
   const [adminProfile, setAdminProfile] = useState<any>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
 
-  // Change Password state
+  // Profile & Change Password state
+  const [formProfile] = Form.useForm();
+  const [savingProfile, setSavingProfile] = useState(false);
   const [formPass] = Form.useForm();
   const [changingPassword, setChangingPassword] = useState(false);
 
@@ -49,6 +51,11 @@ export default function AdminProfilePage() {
 
       const res = await axiosClient.get("/AdminProfile");
       setAdminProfile(res.data);
+      formProfile.setFieldsValue({
+        fullName: res.data?.fullName || user?.fullName || "",
+        phone: res.data?.phone || "",
+        department: res.data?.department || "Quản trị hệ thống",
+      });
     } catch (error) {
       // Fallback if custom profile api fails
       const user = authService.getCurrentUser();
@@ -60,6 +67,25 @@ export default function AdminProfilePage() {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveProfile = async (values: { fullName: string; phone?: string; department?: string }) => {
+    try {
+      setSavingProfile(true);
+      const res = await axiosClient.put("/AdminProfile", values);
+      message.success(res.data?.message || "Cập nhật thông tin tài khoản Admin thành công!");
+      const user = authService.getCurrentUser();
+      if (user) {
+        user.fullName = values.fullName.trim();
+        localStorage.setItem("user", JSON.stringify(user));
+        setCurrentUser({ ...user });
+      }
+      await fetchProfile();
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || "Không thể cập nhật thông tin cá nhân.");
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -196,13 +222,20 @@ export default function AdminProfilePage() {
                         <Title level={5} style={{ marginBottom: 16, color: appTheme.colors.textPrimary }}>
                           Hồ sơ Quản trị viên
                         </Title>
-                        <Form layout="vertical">
+                        <Form
+                          form={formProfile}
+                          layout="vertical"
+                          onFinish={(vals) => void handleSaveProfile(vals)}
+                        >
                           <Row gutter={16}>
                             <Col xs={24} sm={12}>
-                              <Form.Item label="Họ và tên">
+                              <Form.Item
+                                label="Họ và tên hiển thị"
+                                name="fullName"
+                                rules={[{ required: true, message: "Vui lòng nhập họ và tên" }]}
+                              >
                                 <Input
-                                  value={currentUser?.fullName || "Quản trị viên Hệ thống"}
-                                  disabled
+                                  placeholder="Nhập tên hiển thị của Admin"
                                   prefix={<UserOutlined style={{ color: "#94A3B8" }} />}
                                   style={{ borderRadius: 8 }}
                                 />
@@ -222,6 +255,19 @@ export default function AdminProfilePage() {
 
                           <Row gutter={16}>
                             <Col xs={24} sm={12}>
+                              <Form.Item label="Số điện thoại" name="phone">
+                                <Input placeholder="Ví dụ: 0901 234 567" style={{ borderRadius: 8 }} />
+                              </Form.Item>
+                            </Col>
+                            <Col xs={24} sm={12}>
+                              <Form.Item label="Phòng ban / Đơn vị" name="department">
+                                <Input placeholder="Quản trị hệ thống" style={{ borderRadius: 8 }} />
+                              </Form.Item>
+                            </Col>
+                          </Row>
+
+                          <Row gutter={16}>
+                            <Col xs={24} sm={12}>
                               <Form.Item label="Vai trò hệ thống">
                                 <Input
                                   value="Quản trị viên (Super Admin)"
@@ -234,13 +280,17 @@ export default function AdminProfilePage() {
                             <Col xs={24} sm={12}>
                               <Form.Item label="Trạng thái tài khoản">
                                 <Input
-                                  value="🟢 Hoạt động bình thường"
+                                  value="Hoạt động bình thường"
                                   disabled
                                   style={{ borderRadius: 8, color: appTheme.colors.success, fontWeight: 600 }}
                                 />
                               </Form.Item>
                             </Col>
                           </Row>
+
+                          <Button type="primary" htmlType="submit" loading={savingProfile} style={{ borderRadius: 8 }}>
+                            Lưu thông tin quản trị
+                          </Button>
                         </Form>
                       </div>
                     ),

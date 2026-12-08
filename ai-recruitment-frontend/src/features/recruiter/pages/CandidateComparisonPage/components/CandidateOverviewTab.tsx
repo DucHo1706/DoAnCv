@@ -7,7 +7,7 @@ import {
 import { Button, Card, Col, Divider, Row, Space, Tag, Typography } from "antd";
 import { useNavigate } from "react-router-dom";
 import { appTheme } from "../../../../../constants/theme";
-import type { CandidateRankingItem } from "../../../../../services/candidateComparisonService";
+import type { CandidateRankingItem } from "../../../services/candidateComparisonService";
 import { getAiArrayEmptyMessage } from "./aiDisplayMessages";
 import { comparisonCardStyle, comparisonScrollStyle } from "./comparisonStyles";
 

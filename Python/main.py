@@ -4,6 +4,8 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from contextlib import asynccontextmanager
 import asyncio
+import hmac
+import os
 import uvicorn
 import urllib3
 from dotenv import load_dotenv
@@ -14,11 +16,12 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # Nap cac bien moi truong tu .env truoc khi nap cac services
 load_dotenv()
 
-from services.skills_sync_service import fetch_skills_from_db_on_startup, seconds_until_next_sync
+from services.mining.skills_sync_service import fetch_skills_from_db_on_startup, seconds_until_next_sync
 from controllers.analysis_controller import router as analysis_router
 from controllers.chat_controller import router as chat_router
 from controllers.skills_controller import router as skills_router
 from controllers.search_controller import router as search_router
+from controllers.ml_controller import router as ml_router
 from utils.logger import logger
 
 async def sync_skills_with_retry() -> bool:
@@ -56,11 +59,40 @@ async def lifespan(app: FastAPI):
     finally:
         sync_task.cancel()
 
+_disable_docs = (
+    os.getenv("DISABLE_API_DOCS", "false").strip().lower() == "true"
+    or os.getenv("ENV", "").strip().lower() == "production"
+)
+
 app = FastAPI(
     title="AI Recruitment System API",
     version="1.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url=None if _disable_docs else "/docs",
+    redoc_url=None if _disable_docs else "/redoc",
+    openapi_url=None if _disable_docs else "/openapi.json",
 )
+
+# 0. Xác thực khóa nội bộ giữa Backend ASP.NET Core và AI Service (khi cấu hình AI_INTERNAL_API_KEY)
+INTERNAL_API_KEY = os.getenv("AI_INTERNAL_API_KEY", "").strip()
+PUBLIC_PATHS = {"/", "/health"}
+if not INTERNAL_API_KEY:
+    logger.warning("AI_INTERNAL_API_KEY chưa được cấu hình; chế độ xác thực nội bộ đang tắt (chỉ nên dùng cho local dev).")
+
+
+@app.middleware("http")
+async def verify_internal_api_key(request: Request, call_next):
+    if INTERNAL_API_KEY and request.method != "OPTIONS" and request.url.path not in PUBLIC_PATHS:
+        provided_key = request.headers.get("x-internal-api-key", "").strip()
+        if not provided_key or not hmac.compare_digest(provided_key, INTERNAL_API_KEY):
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={
+                    "status": "error",
+                    "message": "Không có quyền truy cập dịch vụ AI nội bộ.",
+                },
+            )
+    return await call_next(request)
 
 # 1. Cấu hình Giới hạn Kích thước Payload HTTP Request (Tối đa 10MB)
 MAX_PAYLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -107,10 +139,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         }
     )
 
-# Cau hinh CORS cho phep Frontend goi truc tiep
+# Cau hinh CORS (chi cho phep origin duoc khai bao)
+_cors_raw = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000")
+_cors_origins = [origin.strip() for origin in _cors_raw.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -121,6 +155,7 @@ app.include_router(analysis_router)
 app.include_router(chat_router)
 app.include_router(skills_router)
 app.include_router(search_router)
+app.include_router(ml_router)
 
 @app.get("/")
 async def root():

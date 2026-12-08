@@ -55,3 +55,25 @@ Một thay đổi chỉ hoàn thành khi đáp ứng các phần có liên quan:
 6. AI phân biệt thành công, phân tích một phần, không đủ dữ liệu và lỗi dịch vụ.
 7. Test liên quan đã chạy và kết quả được ghi vào `WORK_LOG.md`.
 8. Tài liệu/báo cáo được cập nhật nếu thay đổi khác với mô tả khóa luận.
+
+## 6. Kiến trúc phân tách theo Role (Chuẩn sau Refactor)
+
+Mọi file mới hoặc tính năng mới phải đặt đúng vị trí theo 3 tầng:
+
+- **Frontend (`ai-recruitment-frontend/src/`)**:
+  - `features/` chỉ gồm **đúng 5 Role**: `admin/`, `auth/`, `candidate/`, `public/`, `recruiter/`. Không tạo thêm thư mục feature rời rạc hoặc thư mục `src/services/` (không dùng barrel file `index.ts`).
+  - `core/` chứa hạ tầng dùng chung: `core/api/axiosClient.ts`, `core/auth/{ProtectedRoute.tsx, redirectGuard.ts}`, `core/realtime/signalrManager.ts`, `core/utils/safeJson.ts`.
+  - Mọi file `.tsx` ≤ 500 dòng, custom hook ≤ 300 dòng.
+- **Backend (`RecruitmentBackend/RecruitmentBackend/`)**:
+  - `Controllers/` tổ chức theo Role: `Auth/`, `Candidate/`, `Recruiter/`, `Admin/`, `Shared/`.
+  - `Services/` tổ chức theo Role & miền: `Core/`, `Candidate/`, `Recruiter/{Jobs, Applications, TalentPool, Comparison}/`, `Admin/{Dashboard, Catalog}/`, `Ai/{Mining}/`.
+  - Không tạo interface 1-to-1 vô nghĩa (chỉ giữ Boundary Interface khi cần mock/swap triển khai như `IAiService`, `IEmailSenderService`, `IFileService`, `IAiEvaluationQueue`, `IMetadataChangeNotifier`).
+  - Service lớn tách bằng `partial class` theo trách nhiệm (`JobService.{cs,Admin,Public}`, `DashboardService.{cs,Recruiter,Performance,AdminCharts,HrCharts,Filters}`, ...).
+  - Bảo mật tài nguyên bắt buộc dùng Resource-Based Authorization (`Authorization/{ApplicationAccessHandler, JobAccessHandler}.cs`) và SignalR group theo vai trò/chủ sở hữu (`role:admin`, `recruiter:{id}`, `branch:{id}`) — cấm dùng `Clients.All` cho dữ liệu nghiệp vụ.
+  - Mọi tác vụ nền AI đi qua `IAiEvaluationQueue` (`AiEvaluationWorker`) — cấm `Task.Run` fire-and-forget.
+- **Python AI (`Python/`)**:
+  - `core/` chứa hạ tầng dùng chung (`cache.py` với `BoundedTTLCache`, `runtime_paths.py`).
+  - `controllers/` chỉ nhận request, kiểm tra auth nội bộ (`X-Internal-Api-Key`), và gọi service qua `def` / `run_in_threadpool` (không chặn event loop).
+  - `services/` tổ chức thành 4 thư mục con theo miền nghiệp vụ: `extraction/` (`doc_parser_service`, `document_layout_service`, `section_segmentation_service`, `timeline_service`, `nlp_processor`), `scoring/` (`cv_analysis_service`, `scoring_service`, `criterion_validation_service`, `ml_service`), `llm/` (`gemini_service`, `email_service`, `interview_service`), và `mining/` (`apriori_service`, `huim_service`, `mining_model_store`, `mining_context_service`, `skill_mining_guard`, `skills_sync_service`).
+  - Thư mục gốc `Python/` chỉ giữ duy nhất 1 file Python entrypoint là `main.py` (tương đương `Program.cs` / `main.tsx`); các script benchmark/audit đặt trong `tools/`.
+  - Cấm thêm mock data hoặc fallback giả làm kết quả thật ở cả 3 tầng.

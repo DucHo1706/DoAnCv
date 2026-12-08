@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
 load_dotenv(dotenv_path=env_path, override=True)
 
-from services.scoring_service import calculate_resume_score, analyze_cv_deep
+from services.scoring.scoring_service import calculate_resume_score, analyze_cv_deep
 
 cv_text = """
 TRẦN NGỌC NHÂN - LẬP TRÌNH VIÊN ỨNG DỤNG DI ĐỘNG

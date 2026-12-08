@@ -1,4 +1,5 @@
-import axiosClient from "../../../services/axiosClient";
+import axiosClient from "../../../core/api/axiosClient";
+import { safeGetLocalStorageJson } from "../../../core/utils/safeJson";
 
 export const authService = {
   async login(payload: { email: string; password: string }) {
@@ -6,7 +7,8 @@ export const authService = {
 
     if (response.data?.token) {
       localStorage.setItem("token", response.data.token);
-      localStorage.setItem("user", JSON.stringify(response.data));
+      const { token: _omitToken, ...safeUser } = response.data;
+      localStorage.setItem("user", JSON.stringify(safeUser));
       if (response.data?.expiresIn) {
         const expiryTime = Date.now() + response.data.expiresIn * 1000;
         localStorage.setItem("tokenExpiry", expiryTime.toString());
@@ -16,26 +18,32 @@ export const authService = {
     return response.data;
   },
 
-  logout() {
+  clearSession() {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     localStorage.removeItem("tokenExpiry");
+  },
+
+  logout() {
+    this.clearSession();
     window.location.href = "/login";
   },
 
   getToken() {
     const token = localStorage.getItem("token");
     const expiry = localStorage.getItem("tokenExpiry");
-    if (expiry && Date.now() > parseInt(expiry)) {
-      this.logout();
-      return null;
+    if (expiry) {
+      const parsedExpiry = Number.parseInt(expiry, 10);
+      if (!Number.isNaN(parsedExpiry) && Date.now() > parsedExpiry) {
+        this.clearSession();
+        return null;
+      }
     }
     return token;
   },
 
   getCurrentUser() {
-    const userStr = localStorage.getItem("user");
-    return userStr ? JSON.parse(userStr) : null;
+    return safeGetLocalStorageJson<any>("user", null);
   },
 
   isAuthenticated() {

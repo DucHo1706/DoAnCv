@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import { message } from "antd";
-import axiosClient from "../../../../../services/axiosClient";
+import axiosClient from "../../../../../core/api/axiosClient";
 
 export interface CategoryOption {
   categoryId: string;
@@ -21,7 +21,11 @@ export interface QuickMetrics {
   totalUsers: number;
   totalHrUsers: number;
   totalCandidateUsers: number;
+  totalJobs: number;
   activeJobs: number;
+  pendingJobs: number;
+  closedJobs: number;
+  rejectedJobs: number;
   analyzedCvs: number;
   aiServerStatus: string;
   averageProcessingSeconds: number | null;
@@ -81,7 +85,11 @@ export const emptyAdminDashboardStats: AdminDashboardStats = {
     totalUsers: 0,
     totalHrUsers: 0,
     totalCandidateUsers: 0,
+    totalJobs: 0,
     activeJobs: 0,
+    pendingJobs: 0,
+    closedJobs: 0,
+    rejectedJobs: 0,
     analyzedCvs: 0,
     aiServerStatus: "Chưa có dữ liệu",
     averageProcessingSeconds: null,
@@ -161,9 +169,13 @@ export function normalizeAdminDashboardStats(rawData: any): AdminDashboardStats 
       totalCandidateUsers: getNumberValue(
         quickMetricsSource.totalCandidateUsers ?? source?.totalCandidateUsers
       ),
+      totalJobs: getNumberValue(quickMetricsSource.totalJobs ?? source?.totalJobs),
       activeJobs: getNumberValue(
         quickMetricsSource.activeJobs ?? source?.activeJobs ?? source?.totalJobs
       ),
+      pendingJobs: getNumberValue(quickMetricsSource.pendingJobs),
+      closedJobs: getNumberValue(quickMetricsSource.closedJobs),
+      rejectedJobs: getNumberValue(quickMetricsSource.rejectedJobs),
       analyzedCvs: getNumberValue(
         quickMetricsSource.analyzedCvs ??
           quickMetricsSource.totalAnalyzedCVs ??

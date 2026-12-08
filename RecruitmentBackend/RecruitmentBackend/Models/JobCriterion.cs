@@ -22,6 +22,9 @@ namespace RecruitmentBackend.Models
         [MaxLength(450)]
         public string? CriterionGroupId { get; set; }
 
+        [ForeignKey(nameof(CriterionGroupId))]
+        public virtual CriterionGroup? CriterionGroup { get; set; }
+
         [MaxLength(40)]
         public string CriterionType { get; set; } = "CUSTOM";
 

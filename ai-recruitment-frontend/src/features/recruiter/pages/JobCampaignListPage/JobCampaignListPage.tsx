@@ -1,51 +1,51 @@
-import React from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  SearchOutlined,
+  CalendarOutlined,
+  CheckCircleOutlined,
+  DownloadOutlined,
+  FileTextOutlined,
+  MailOutlined,
+  PlusOutlined,
   RotateLeftOutlined,
+  SearchOutlined,
+  TeamOutlined,
 } from "@ant-design/icons";
 import {
+  Alert,
   Button,
   Card,
   Col,
-  Divider,
+  DatePicker,
   Input,
   Pagination,
   Row,
+  Segmented,
   Select,
   Skeleton,
-  Tag,
+  Space,
   Typography,
-  Alert,
-  DatePicker,
 } from "antd";
 import PageContainer from "../../../../components/common/PageContainer";
 import EmptyState from "../../../../components/common/EmptyState";
-import AiCoreIcon from "../../../../components/common/AiCoreIcon";
+import StatCard from "../../../../components/common/StatCard";
+import { appTheme } from "../../../../constants/theme";
 import { useJobCampaigns } from "./hooks/useJobCampaigns";
-import { formatJobDate } from "../../../../utils/jobLifecycle";
+import { AllApplicationsTableView } from "./components/AllApplicationsTableView";
+import { CampaignCard } from "./components/CampaignCard";
 
-const { Text, Title } = Typography;
-
-function getCampaignStatusMeta(status: string) {
-  if (status === "Recruiting") return { label: "Đang tuyển", color: "success" };
-  if (status === "Scheduled") return { label: "Sắp mở tuyển", color: "processing" };
-  if (status === "Expired") return { label: "Đã hết hạn", color: "error" };
-  if (status === "Pending") return { label: "Chờ duyệt", color: "gold" };
-  if (status === "Rejected") return { label: "Bị từ chối", color: "error" };
-  if (status === "Closed") return { label: "Đã tạm ẩn", color: "default" };
-  if (status === "Archived") return { label: "Đã lưu trữ", color: "default" };
-  if (status === "Flagged") return { label: "Đang kiểm duyệt", color: "warning" };
-  return { label: status || "Chưa xác định", color: "default" };
-}
+const { Text } = Typography;
 
 export default function JobCampaignListPage() {
   const navigate = useNavigate();
+  const [viewMode, setViewMode] = useState<"campaigns" | "all">("campaigns");
   const {
     loading,
     refreshing,
+    cloningJobId,
     error,
     refetch,
+    kpiSummary,
     jobSearchQuery,
     setJobSearchQuery,
     jobCategoryFilter,
@@ -77,6 +77,8 @@ export default function JobCampaignListPage() {
     filteredAndSortedJobs,
     paginatedJobs,
     handleResetJobFilters,
+    handleCloneJob,
+    handleExportCsv,
   } = useJobCampaigns();
 
   const hasJobFilters = Boolean(
@@ -85,44 +87,132 @@ export default function JobCampaignListPage() {
   );
 
   return (
-    <PageContainer title="Quản lý chiến dịch tuyển dụng">
+    <PageContainer
+      title="Quản lý ứng viên & chiến dịch"
+      subtitle="Xem tổng hợp toàn bộ ứng viên hoặc theo dõi tiến độ hồ sơ theo từng chiến dịch tuyển dụng."
+      extra={
+        <Space wrap>
+          <Segmented
+            value={viewMode}
+            onChange={(val) => setViewMode(val as "campaigns" | "all")}
+            options={[
+              { label: "Theo chiến dịch", value: "campaigns" },
+              { label: "Tất cả ứng viên", value: "all" },
+            ]}
+          />
+          {viewMode === "campaigns" && (
+            <Button
+              icon={<DownloadOutlined />}
+              onClick={handleExportCsv}
+              style={{ borderRadius: appTheme.radius.sm }}
+            >
+              Xuất CSV
+            </Button>
+          )}
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => navigate("/recruiter/jobs/create")}
+            style={{ borderRadius: appTheme.radius.sm }}
+          >
+            Tạo tin tuyển dụng
+          </Button>
+        </Space>
+      }
+    >
+      {viewMode === "all" ? (
+        <AllApplicationsTableView />
+      ) : (
+        <>
       {error && (
         <Alert
           type="error"
           showIcon
-          message="Lỗi tải dữ liệu"
+          title="Lỗi tải dữ liệu"
           description={error}
           action={
             <Button size="small" type="primary" onClick={refetch}>
               Thử lại
             </Button>
           }
-          style={{ marginBottom: 20 }}
+          style={{ marginBottom: 20, borderRadius: appTheme.radius.md }}
         />
       )}
+
+      {/* KPI Summary Strip - CSS Grid 5 cột đều 100% chiều rộng */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))",
+          gap: 14,
+          marginBottom: 20,
+        }}
+      >
+        <StatCard
+          title="Tổng số tin"
+          value={kpiSummary.totalJobs}
+          subtitle="Tất cả chiến dịch"
+          icon={<FileTextOutlined />}
+          accent="primary"
+          index={0}
+        />
+        <StatCard
+          title="Đang tuyển"
+          value={kpiSummary.recruitingJobs}
+          subtitle="Đang mở nhận CV"
+          icon={<CheckCircleOutlined />}
+          accent="success"
+          index={1}
+        />
+        <StatCard
+          title="Tổng ứng viên"
+          value={kpiSummary.totalApplications}
+          subtitle="Hồ sơ đã tiếp nhận"
+          icon={<TeamOutlined />}
+          accent="info"
+          index={2}
+        />
+        <StatCard
+          title="CV chưa xem"
+          value={kpiSummary.totalUnread}
+          subtitle="Cần HR sàng lọc"
+          icon={<MailOutlined />}
+          accent="error"
+          index={3}
+        />
+        <StatCard
+          title="Mời phỏng vấn"
+          value={kpiSummary.totalInterview}
+          subtitle="Đang ở vòng PV"
+          icon={<CalendarOutlined />}
+          accent="warning"
+          index={4}
+        />
+      </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {/* Bộ lọc chiến dịch */}
         <div
           style={{
-            background: "#FFFFFF",
+            background: appTheme.colors.surface,
             padding: "16px 24px",
-            borderRadius: 16,
-            border: "1px solid #E2E8F0",
+            borderRadius: appTheme.radius.lg,
+            border: `1px solid ${appTheme.colors.border}`,
+            boxShadow: appTheme.shadow.card,
           }}
         >
           <Row gutter={[12, 12]}>
             <Col xs={24} md={12} xl={8}>
               <Input
                 placeholder="Tìm theo vị trí, lĩnh vực, cấp bậc hoặc chi nhánh"
-                style={{ width: "100%", borderRadius: 8 }}
+                style={{ width: "100%", borderRadius: appTheme.radius.sm }}
                 value={jobSearchQuery}
                 onChange={(event) => {
                   setJobSearchQuery(event.target.value);
                   setJobCurrentPage(1);
                 }}
                 allowClear
-                prefix={<SearchOutlined style={{ color: "#94A3B8" }} />}
+                prefix={<SearchOutlined style={{ color: appTheme.colors.textMuted }} />}
               />
             </Col>
             <Col xs={24} sm={12} md={6} xl={4}>
@@ -151,7 +241,8 @@ export default function JobCampaignListPage() {
             </Col>
             <Col xs={24} sm={12} md={6} xl={4}>
               <Select placeholder="Tình trạng hồ sơ" style={{ width: "100%" }} allowClear value={jobCvFilter} onChange={(value) => { setJobCvFilter(value); setJobCurrentPage(1); }} options={[
-                { label: "Có hồ sơ mới", value: "has-new" },
+                { label: "Có CV chưa xem", value: "has-new" },
+                { label: "Có ứng viên AI ≥ 70%", value: "has-high-fit" },
                 { label: "Đã có hồ sơ", value: "has-applications" },
                 { label: "Chưa có hồ sơ", value: "no-applications" },
               ]} />
@@ -167,9 +258,10 @@ export default function JobCampaignListPage() {
                 { label: "Mới tạo trước", value: "newest" },
                 { label: "Cũ tạo trước", value: "oldest" },
                 { label: "Sắp hết hạn", value: "deadline" },
-                { label: "Nhiều hồ sơ mới", value: "new_cvs" },
-                { label: "Nhiều lượt xem", value: "most_viewed" },
+                { label: "Nhiều CV chưa xem", value: "new_cvs" },
+                { label: "Nhiều ứng viên AI ≥ 70%", value: "high_fit" },
                 { label: "Nhiều hồ sơ nhất", value: "most_applications" },
+                { label: "Nhiều lượt xem", value: "most_viewed" },
                 { label: "Tên vị trí A–Z", value: "title" },
               ]} />
             </Col>
@@ -187,159 +279,27 @@ export default function JobCampaignListPage() {
           <Row gutter={[20, 20]} style={{ marginTop: 8 }}>
             {[1, 2, 3, 4, 5, 6].map((idx) => (
               <Col xs={24} md={12} xl={8} key={idx}>
-                <Card style={{ borderRadius: 16, border: "1px solid #E2E8F0" }}>
-                  <Skeleton active paragraph={{ rows: 4 }} />
+                <Card style={{ borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}` }}>
+                  <Skeleton active paragraph={{ rows: 5 }} />
                 </Card>
               </Col>
             ))}
           </Row>
         ) : paginatedJobs.length > 0 ? (
           <Row gutter={[20, 20]} style={{ marginTop: 8 }}>
-            {paginatedJobs.map((job: any) => {
-              const stats = job.stats;
-              const statusMeta = getCampaignStatusMeta(job.lifecycleStatus);
-              return (
-                <Col xs={24} md={12} xl={8} key={job.id}>
-                  <Card
-                    hoverable
-                    className="hover-card"
-                    style={{
-                      borderRadius: 16,
-                      border: "1px solid #E2E8F0",
-                      boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
-                      background: "#FFFFFF",
-                    }}
-                    bodyStyle={{ padding: 24 }}
-                    onClick={() => {
-                      navigate(`/recruiter/applications/${job.id}`);
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        marginBottom: 12,
-                      }}
-                    >
-                      <div>
-                        <Title level={4} style={{ margin: 0, fontSize: 18, color: "#0F172A" }}>
-                          {job.position?.name || "Chưa cập nhật"}
-                        </Title>
-                        <Text type="secondary" style={{ fontSize: 13 }}>
-                          {job.category?.name || "Lĩnh vực khác"} | {job.branch?.name || "Chưa cập nhật"}
-                        </Text>
-                      </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                        {stats.newApps > 0 && (
-                          <Tag
-                            color="error"
-                            style={{
-                              borderRadius: 12,
-                              fontWeight: 700,
-                              padding: "2px 10px",
-                              fontSize: 11,
-                              background: "#FEF2F2",
-                              borderColor: "#FECACA",
-                              color: "#EF4444",
-                              margin: 0,
-                            }}
-                          >
-                            ● {stats.newApps} CV mới chưa đọc
-                          </Tag>
-                        )}
-                        <Tag color={statusMeta.color} style={{ borderRadius: 8, margin: 0 }}>
-                          {statusMeta.label}
-                        </Tag>
-                      </div>
-                    </div>
-
-                    <Divider style={{ margin: "16px 0" }} />
-
-                    <Text type="secondary" style={{ display: "block", marginBottom: 12, fontSize: 12 }}>
-                      Hạn nhận hồ sơ: {formatJobDate(job.deadline)}
-                      {job.recruitmentRound > 1 ? ` · Đợt ${job.recruitmentRound}` : ""}
-                    </Text>
-
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(4, 1fr)",
-                        gap: 8,
-                        background: "#F8FAFC",
-                        borderRadius: 12,
-                        padding: "12px 6px",
-                        border: "1px solid #E2E8F0",
-                        textAlign: "center",
-                        marginBottom: 20,
-                      }}
-                    >
-                      <div>
-                        <Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-                          Tổng CV
-                        </Text>
-                        <Text strong style={{ fontSize: 16, color: "#0F172A" }}>
-                          {stats.total}
-                        </Text>
-                      </div>
-                      <div
-                        style={{
-                          background: stats.newApps > 0 ? "#FEF2F2" : "transparent",
-                          borderRadius: 8,
-                          padding: "2px 0",
-                          border: stats.newApps > 0 ? "1px solid #FECACA" : "none",
-                        }}
-                      >
-                        <Text type="secondary" style={{ fontSize: 11, display: "block", color: stats.newApps > 0 ? "#DC2626" : undefined, fontWeight: stats.newApps > 0 ? 600 : 400 }}>
-                          Mới nộp
-                        </Text>
-                        <Text strong style={{ fontSize: 16, color: stats.newApps > 0 ? "#EF4444" : "#2563EB" }}>
-                          {stats.newApps}
-                        </Text>
-                      </div>
-                      <div>
-                        <Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-                          Phỏng vấn
-                        </Text>
-                        <Text strong style={{ fontSize: 16, color: "#7C3AED" }}>
-                          {stats.interviewing}
-                        </Text>
-                      </div>
-                      <div>
-                        <Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-                          Đã tuyển
-                        </Text>
-                        <Text strong style={{ fontSize: 16, color: "#10B981" }}>
-                          {stats.hired}
-                        </Text>
-                      </div>
-                    </div>
-
-                    <Button
-                      type="primary"
-                      block
-                      icon={<AiCoreIcon size={16} style={{ filter: "brightness(0) invert(1)" }} />}
-                      style={{
-                        borderRadius: 8,
-                        background: "#2563EB",
-                        borderColor: "#2563EB",
-                        height: 38,
-                        fontWeight: 600,
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/recruiter/applications/${job.id}`);
-                      }}
-                    >
-                      Quản lý ứng viên
-                    </Button>
-                  </Card>
-                </Col>
-              );
-            })}
+            {paginatedJobs.map((job) => (
+              <Col xs={24} md={12} xl={8} key={job.id}>
+                <CampaignCard
+                  job={job}
+                  cloning={cloningJobId === job.id}
+                  onOpenApplications={(id) => navigate(`/recruiter/applications/${id}`)}
+                  onClone={handleCloneJob}
+                />
+              </Col>
+            ))}
           </Row>
         ) : (
-          <Card style={{ padding: "32px 24px", borderRadius: 16, border: "1px solid #E2E8F0", marginTop: 12 }}>
+          <Card style={{ padding: "32px 24px", borderRadius: appTheme.radius.lg, border: `1px solid ${appTheme.colors.border}`, marginTop: 12 }}>
             <EmptyState
               description={
                 hasJobFilters
@@ -348,7 +308,7 @@ export default function JobCampaignListPage() {
               }
               hint={
                 hasJobFilters
-                  ? "Thử tìm kiếm từ khóa khác hoặc bấm Xóa lọc để hiển thị toàn bộ."
+                  ? "Thử tìm kiếm từ khóa khác hoặc bấm Xóa bộ lọc để hiển thị toàn bộ."
                   : "Bạn chưa tạo chiến dịch nào hoặc tin tuyển dụng đang chờ duyệt."
               }
               action={
@@ -357,7 +317,7 @@ export default function JobCampaignListPage() {
                     type="primary"
                     icon={<RotateLeftOutlined />}
                     onClick={handleResetJobFilters}
-                    style={{ borderRadius: 8 }}
+                    style={{ borderRadius: appTheme.radius.sm }}
                   >
                     Xóa bộ lọc & Hiện lại tất cả
                   </Button>
@@ -367,7 +327,6 @@ export default function JobCampaignListPage() {
           </Card>
         )}
 
-        {/* Pagination Controls */}
         {filteredAndSortedJobs.length > 6 && (
           <div style={{ textAlign: "center", marginTop: 24 }}>
             <Pagination
@@ -380,6 +339,8 @@ export default function JobCampaignListPage() {
           </div>
         )}
       </div>
+        </>
+      )}
     </PageContainer>
   );
 }

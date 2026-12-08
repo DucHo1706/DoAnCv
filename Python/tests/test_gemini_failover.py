@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from services import gemini_service
+from services.llm import gemini_service
 
 
 class _Response:

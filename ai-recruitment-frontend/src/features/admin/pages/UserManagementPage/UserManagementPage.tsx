@@ -12,8 +12,11 @@ import {
   message,
   Popconfirm,
   Alert,
+  Tooltip,
 } from "antd";
 import {
+  DownloadOutlined,
+  KeyOutlined,
   LockOutlined,
   EditOutlined,
   PlusOutlined,
@@ -23,16 +26,61 @@ import { useState } from "react";
 import PageContainer from "../../../../components/common/PageContainer";
 import TableToolbar from "../../../../components/common/TableToolbar";
 import { userService } from "../../services/userService";
-import { branchService } from "../../../../services/jobService";
+import { authService } from "../../../auth/services/authService";
+import { branchService } from "../../../recruiter/services/jobService";
 import { useEffect } from "react";
 import { UserModal } from "./components/UserModal";
 
 const { Text } = Typography;
 
 function UserManagementPage() {
+  const currentUser = authService.getCurrentUser();
+  const currentAccountId = currentUser?.accountId || currentUser?.id;
+  const currentEmail = (currentUser?.email || "").toLowerCase();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [resetTarget, setResetTarget] = useState<any | null>(null);
+  const [resetPasswordText, setResetPasswordText] = useState("");
+  const [resettingPassword, setResettingPassword] = useState(false);
+
+  const handleConfirmResetPassword = async () => {
+    if (!resetTarget) return;
+    if (resetPasswordText.trim().length < 6) {
+      message.warning("Mật khẩu mới phải có ít nhất 6 ký tự.");
+      return;
+    }
+    try {
+      setResettingPassword(true);
+      const res = await userService.resetUserPassword(resetTarget.id, resetPasswordText.trim());
+      message.success(res?.message || "Đã đặt lại mật khẩu thành công.");
+      setResetTarget(null);
+      setResetPasswordText("");
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || "Không thể đặt lại mật khẩu.");
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
+  const handleExportUsersCsv = () => {
+    if (filteredUsers.length === 0) {
+      message.warning("Không có người dùng nào để xuất.");
+      return;
+    }
+    const headers = ["Họ tên", "Email", "Vai trò", "Trạng thái"];
+    const escapeCell = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredUsers.map((u) => [u.name || "", u.email || "", u.role || "", u.status || ""]);
+    const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map(escapeCell).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `users-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    message.success(`Đã xuất ${filteredUsers.length} tài khoản sang CSV.`);
+  };
   const [editingUser, setEditingUser] = useState<any>(null);
   const [branches, setBranches] = useState<any[]>([]);
   const [form] = Form.useForm();
@@ -288,32 +336,66 @@ function UserManagementPage() {
           >
             Sửa
           </Button>
-          <Popconfirm
-            title={
-              record.status === "Active"
-                ? "Bạn có chắc muốn khóa tài khoản này?"
-                : "Mở khóa tài khoản này?"
-            }
-            onConfirm={() => handleToggleStatus(record.id, record.status)}
-            okText="Đồng ý"
-            cancelText="Hủy"
-          >
+          <Tooltip title="Đặt lại mật khẩu cho tài khoản này">
             <Button
-              icon={record.status === "Active" ? <LockOutlined /> : <UnlockOutlined />}
+              icon={<KeyOutlined />}
               type="text"
               size="small"
-              danger={record.status === "Active"}
-              style={{ 
-                color: record.status === "Active" ? "#EF4444" : "#10B981",
-                display: "flex", 
-                alignItems: "center",
-                borderRadius: "6px",
-                padding: "4px 8px",
+              style={{ color: "#2563EB", display: "flex", alignItems: "center", borderRadius: 8, padding: "4px 6px" }}
+              onClick={() => {
+                setResetTarget(record);
+                setResetPasswordText("");
               }}
-            >
-              {record.status === "Active" ? "Khóa" : "Mở"}
-            </Button>
-          </Popconfirm>
+            />
+          </Tooltip>
+          {(() => {
+            const isSelf =
+              (currentAccountId && record.id === currentAccountId) ||
+              (currentEmail && (record.email || "").toLowerCase() === currentEmail);
+            if (isSelf) {
+              return (
+                <Tooltip title="Không thể tự khóa tài khoản đang đăng nhập">
+                  <Button
+                    icon={<LockOutlined />}
+                    type="text"
+                    size="small"
+                    disabled
+                    style={{ display: "flex", alignItems: "center", borderRadius: 8, padding: "4px 8px" }}
+                  >
+                    Khóa
+                  </Button>
+                </Tooltip>
+              );
+            }
+            return (
+              <Popconfirm
+                title={
+                  record.status === "Active"
+                    ? "Bạn có chắc muốn khóa tài khoản này?"
+                    : "Mở khóa tài khoản này?"
+                }
+                onConfirm={() => handleToggleStatus(record.id, record.status)}
+                okText="Đồng ý"
+                cancelText="Hủy"
+              >
+                <Button
+                  icon={record.status === "Active" ? <LockOutlined /> : <UnlockOutlined />}
+                  type="text"
+                  size="small"
+                  danger={record.status === "Active"}
+                  style={{
+                    color: record.status === "Active" ? "#EF4444" : "#10B981",
+                    display: "flex",
+                    alignItems: "center",
+                    borderRadius: 8,
+                    padding: "4px 8px",
+                  }}
+                >
+                  {record.status === "Active" ? "Khóa" : "Mở"}
+                </Button>
+              </Popconfirm>
+            );
+          })()}
         </Space>
       ),
     },
@@ -323,9 +405,14 @@ function UserManagementPage() {
     <PageContainer
       title="Quản lý HR & Người dùng"
       extra={
-        <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
-          Tạo tài khoản HR mới
-        </Button>
+        <Space>
+          <Button icon={<DownloadOutlined />} onClick={handleExportUsersCsv}>
+            Xuất CSV
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
+            Tạo tài khoản HR mới
+          </Button>
+        </Space>
       }
     >
       {fetchError && (
@@ -391,6 +478,29 @@ function UserManagementPage() {
         onSave={handleSave}
         onCancel={() => setIsModalOpen(false)}
       />
+
+      <Modal
+        title="Đặt lại mật khẩu người dùng"
+        open={Boolean(resetTarget)}
+        onCancel={() => {
+          setResetTarget(null);
+          setResetPasswordText("");
+        }}
+        onOk={() => void handleConfirmResetPassword()}
+        confirmLoading={resettingPassword}
+        okText="Xác nhận đặt lại"
+        cancelText="Hủy"
+        destroyOnHidden
+      >
+        <Text type="secondary" style={{ display: "block", marginBottom: 12 }}>
+          Đặt mật khẩu mới cho tài khoản <strong>{resetTarget?.email}</strong> (tối thiểu 6 ký tự).
+        </Text>
+        <Input.Password
+          placeholder="Nhập mật khẩu mới..."
+          value={resetPasswordText}
+          onChange={(e) => setResetPasswordText(e.target.value)}
+        />
+      </Modal>
     </PageContainer>
   );
 }

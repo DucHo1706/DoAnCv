@@ -44,8 +44,8 @@ import {
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import PageContainer from "../../../../components/common/PageContainer";
-import axiosClient from "../../../../services/axiosClient";
-import { authService } from "../../../../services/authService";
+import axiosClient from "../../../../core/api/axiosClient";
+import { authService } from "../../../auth/services/authService";
 import { appTheme } from "../../../../constants/theme";
 import { resolveJobLifecycle } from "../../../../utils/jobLifecycle";
 
@@ -363,7 +363,7 @@ export default function RecruiterProfilePage() {
                       icon={<LinkedinOutlined style={{ color: "#0A66C2" }} />}
                       color="default"
                       style={{ borderRadius: 8, cursor: "pointer" }}
-                      onClick={() => window.open(profileData.linkedInUrl, "_blank")}
+                      onClick={() => window.open(profileData.linkedInUrl, "_blank", "noopener,noreferrer")}
                     >
                       LinkedIn Profile
                     </Tag>
@@ -881,6 +881,7 @@ export default function RecruiterProfilePage() {
                           pagination={false}
                           bordered={false}
                           size="middle"
+                          locale={{ emptyText: "Bạn chưa đăng tin tuyển dụng nào." }}
                         />
                       </Card>
                     </Space>

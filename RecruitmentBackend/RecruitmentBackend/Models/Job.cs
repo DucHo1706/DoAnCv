@@ -10,8 +10,6 @@ namespace RecruitmentBackend.Models
         
         [Required]
         public string PositionId { get; set; }
-        [ForeignKey("PositionId")]
-        public JobPosition Position { get; set; }
 
         [Required]
         public string Description { get; set; }
@@ -34,7 +32,6 @@ namespace RecruitmentBackend.Models
         // giới hạn số lượng 
         public int? MaxCandidates { get; set; } // Số CV tối đa nhận được
 
-        public ICollection<CandidateProfile> Candidates { get; set; }
         public ICollection<Category> Categories { get; set; } = new List<Category>();
     }
 }

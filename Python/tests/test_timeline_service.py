@@ -1,8 +1,8 @@
 import unittest
 from datetime import date
 
-from services.timeline_service import extract_experience_timeline
-from services.scoring_service import reconcile_timeline_criteria
+from services.extraction.timeline_service import extract_experience_timeline
+from services.scoring.scoring_service import reconcile_timeline_criteria
 
 
 class TimelineServiceTests(unittest.TestCase):

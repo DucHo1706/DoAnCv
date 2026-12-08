@@ -1,4 +1,4 @@
-﻿# Nhật ký thực hiện RecruitInsightAI
+# Nhật ký thực hiện RecruitInsightAI
 
 File này là nhật ký nối tiếp, không chứa credential hoặc dữ liệu cá nhân thật. Mục mới được thêm ngay dưới tiêu đề `Nhật ký thực hiện`, theo thứ tự mới nhất trước.
 
@@ -11,6 +11,502 @@ File này là nhật ký nối tiếp, không chứa credential hoặc dữ li�
 | VPS | Bốn container healthy; SQLite 9Router đã phục hồi, source có README | `5fc56d2` | Compose đạt, origin health 200, router chỉ map loopback; tài khoản free có thể thành công/timeout theo từng lượt |
 
 ## Nhật ký thực hiện
+
+### 2026-12-08 21:21 +07:00 — LITELLM-GROQ-MODEL-SPEED-FIX — Sửa cấu hình model Groq trong LiteLLM, giảm thời gian chat từ 42–53 giây xuống ~2 giây
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS chưa deploy).
+- Nguyên nhân gốc: Model cũ `groq/llama-3.3-70b-versatile` trả `404 model_not_found` trên tài khoản Groq hiện tại và `openrouter/google/gemini-2.5-flash` cũng bị `400`, khiến mọi lượt chat đều rơi xuống `openrouter/openrouter/free` (các model reasoning miễn phí chậm 42–53 giây/lượt).
+- Thay đổi:
+  - `deploy/litellm/config.yaml`: Đổi model chính `recruit-ai` sang `groq/qwen/qwen3.8-27b` (~0.48s), dự phòng xoay `groq/openai/gpt-oss-20b` (~0.64s) → `groq/openai/gpt-oss-120b` (~2.6s) → `openrouter/openrouter/free` → `ollama/qwen2.5:7b`; giảm `timeout` xuống `15s` và `num_retries: 1`.
+  - Khởi động lại container `recruitinsight-litellm` và Python AI (`:8000`).
+- Kiểm thử đo thực tế (trước → sau):
+  - `POST http://127.0.0.1:8000/chat`: `53.45s` → **`2.13s`** (`HTTP 200`, 971 bytes).
+  - `POST http://localhost:5286/api/Chatbot/chat`: `42.48s` → **`2.10s`** (`HTTP 200`, 1336 bytes).
+
+### 2026-12-08 21:14 +07:00 — AI-RATE-LIMITING-ANTI-SPAM — Bổ sung chính sách giới hạn lượt gọi chống spam riêng cho Chatbot AI, Phân tích CV AI và Auth
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS chưa deploy).
+- Mục tiêu và phạm vi: Bảo vệ quota LLM (Groq/OpenRouter/LiteLLM) và chống brute-force tài khoản sau khi mở Chatbot cho khách (`[AllowAnonymous]`).
+- Thay đổi:
+  - `RecruitmentBackend/RecruitmentBackend/Extensions/ServiceCollectionExtensions.cs`: Bổ sung 3 named policy cạnh `GlobalLimiter` (`100 req/phút`):
+    - `AiChatPolicy`: Khách theo IP dùng `TokenBucketRateLimiter` (burst **6 lượt**, hồi 1 lượt/3 phút, ~**20 lượt/giờ**); Tài khoản đã đăng nhập dùng `SlidingWindowRateLimiter` (**12 lượt/phút**).
+    - `AiCvAnalysisPolicy`: Theo tài khoản/IP dùng `TokenBucketRateLimiter` (burst **5 lượt**, hồi 1 lượt/4 phút, ~**15 lượt/giờ**).
+    - `AuthStrictPolicy`: Theo IP dùng `SlidingWindowRateLimiter` (**10 lượt/phút**).
+    - Nâng cấp `OnRejected` trả header `Retry-After` và thông báo tiếng Việt theo đúng ngữ cảnh (`/api/chatbot`, `/api/cv-preview`, `/api/auth`, `/api/users/register`).
+  - Gắn `[EnableRateLimiting(...)]` lên `ChatbotController.Chat`, `CvPreviewController.AnalyzePreview`, `AuthController.{Login,ForgotPassword,ResetPassword}`, `UsersController.RegisterCandidate`.
+- Kiểm thử: `dotnet build` -> **0 Error(s)**; Backend khởi động lại bình thường trên `http://localhost:5286`.
+
+### 2026-12-08 20:54 +07:00 — PYTHON-AI-CHATBOT-CV-ANALYSIS-E2E-FIX — Sửa toàn bộ luồng AI người tìm việc (LiteLLM, Chatbot Guest, Semantic Search, `/candidate/cv-analysis`) & Kiểm thử Chrome E2E
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS chưa deploy).
+- Mục tiêu và phạm vi: Đóng vai người tìm việc (Khách & Ứng viên đăng nhập) rà soát và sửa triệt để các lỗi xuyên suốt Python AI, .NET Backend và React Frontend khiến Chatbot báo lỗi kết nối model / chuyển hướng đăng nhập, nút Phân tích CV AI nháy URL rồi văng về trang chủ, và tìm kiếm ngữ nghĩa trả 0 kết quả.
+- Nguyên nhân gốc & thay đổi:
+  1. **Python AI (`Python/.env`, `services/llm/gemini_service.py`, `services/scoring/scoring_service.py`, `services/scoring/cv_analysis_service.py`, `controllers/search_controller.py`)**:
+     - Sửa `Python/.env` bị nối 3 biến `LLM_ROUTER_BASE_URL`, `LLM_ROUTER_API_KEY`, `LLM_ROUTER_MODELS` trên 1 dòng không xuống dòng gây 404 khi gọi LiteLLM (`127.0.0.1:4000/v1`).
+     - Sửa lỗi `TypeError` trong `preview_resume_sync` (truyền tham số `experience_timeline` không tồn tại vào `partition_red_flags` — thay bằng `declared_suspicions` khớp `score_resume_sync`).
+     - Điều chỉnh timeout/budget LiteLLM (`75s`/`90s`), không để 1 request timeout làm kích hoạt cooldown 30s toàn cục gây lỗi 503 lan sang `/chat`; truyền lỗi LLM trung thực về `/chat` thay vì che giấu thành `status: success`.
+     - Nâng cấp `/semantic-search` (và alias `/search-semantic`) dùng 3 tầng (Gemini Embedding -> SentenceTransformer -> TF-IDF song ngữ VI/EN + token coverage) kèm cờ `search_mode` và `is_fallback` minh bạch.
+  2. **Backend (`Services/Recruiter/Jobs/JobService.Public.cs`, `Controllers/Candidate/ChatbotController.cs`, `Services/Candidate/ChatbotService.cs`, `DTOs/Requests/ChatRequest.cs`, `Controllers/Candidate/CvPreviewController.cs`)**:
+     - Đổi `POST /api/chatbot/chat` sang `[AllowAnonymous]`, hỗ trợ `guest_*` sessionId khi khách chat trên trang chủ (không còn trả `401 Unauthorized` gây văng về `/login`); trả HTTP `503` có thông báo tiếng Việt rõ ràng khi AI bận thay vì lưu lỗi vào DB.
+     - Bỏ bộ lọc SQL `Contains(kw)` nguyên cụm trước khi gọi Python Semantic Search trong `GetPublishedJobsAsync`, giúp truy vấn nhiều từ tiếng Việt (như `"lập trình web React"`) được chấm điểm ngữ nghĩa đúng, chỉ fallback theo từ khóa tách token khi Python AI không khả dụng.
+     - Chuẩn hóa validation file/JD và mã lỗi HTTP (`400`/`429`/`503`/`504`) tiếng Việt cho `CvPreviewController`.
+  3. **Frontend (`src/App.tsx`, `src/features/candidate/pages/StandaloneCvAnalysisPage.tsx`, `src/features/candidate/components/{StandaloneJobSelectorCard.tsx, StandaloneCvUploadCard.tsx}`, `src/features/candidate/components/CandidateChatbot/CandidateChatbot.tsx`, `src/core/api/axiosClient.ts`, `src/layouts/components/PublicFooter.tsx`, `src/features/candidate/pages/CandidateJobDetailPage/components/JobDetailContent.tsx`)**:
+     - Tạo trang độc lập `/candidate/cv-analysis` (công khai trong `PublicLayout`, không bị route `*` đá về `/`): cho phép tìm/chọn việc làm đang tuyển, hiển thị lời mời đăng nhập rõ ràng cho khách (`/login?redirect=%2Fcandidate%2Fcv-analysis`) và tải/chọn CV phân tích AI cho ứng viên.
+     - Bổ sung `skipAuthRedirect: true` cho Chatbot và bảo vệ interceptor 401 trong `axiosClient.ts` không cưỡng ép redirect `/login` trên các trang công khai.
+     - Sửa cột phải `"Thông tin chung"` trên trang chi tiết việc làm từ hardcode `"Nhân viên"` sang `job.jobLevelName || "Chưa cập nhật"`.
+- Lệnh kiểm thử & kết quả thực tế:
+  - Python unit tests (`test_llm_router_service.py`, `test_hire_model_and_ml.py`, `test_cv_analysis_extraction_gate.py`): **11/11 OK**.
+  - Backend: `dotnet build` -> **0 Error(s)**.
+  - Frontend: `npx.cmd tsc --noEmit` + `npm.cmd run build` -> **0 lỗi**.
+  - Chrome E2E trực tiếp (5 kịch bản Khách + Ứng viên đăng ký mới tại `http://localhost:5173`):
+    1. Khách chat trên Trang chủ `/` -> `POST /api/Chatbot/chat` **200 OK**, trả lời tiếng Việt thật từ LiteLLM, không văng về `/login`.
+    2. Khách bấm `"Phân tích CV AI"` / `"Phân tích CV ngay"` -> giữ nguyên `/candidate/cv-analysis`, hiển thị chọn vị trí và hướng dẫn đăng nhập rõ ràng.
+    3. Tìm kiếm `"lập trình web React"` trên `/jobs` -> **200 OK**, trả về 5 việc làm React/Frontend/Fullstack phù hợp.
+    4. Chi tiết việc làm `/jobs/:id` -> hiển thị đúng `Cấp bậc: Chuyên viên (Middle)`.
+    5. Ứng viên đăng ký mới, upload CV PDF trên `/candidate/cv-analysis` -> `POST /api/cv-preview/analyze` **200 OK** (điểm `72%`, tóm tắt tiếng Việt, 8 kỹ năng trích xuất), và Chatbot khi đã đăng nhập -> **200 OK**; **0 lỗi 4xx/5xx, 0 lỗi JS console**.
+- Trạng thái Git/VPS: Thay đổi đang ở local chưa commit; 4 dịch vụ local (`LiteLLM :4000`, `Python AI :8000`, `Backend :5286`, `Frontend :5173`) đang chạy và hoạt động bình thường.
+
+### 2026-12-08 19:33 +07:00 — PYTHON-ML-AND-LITELLM-GATEWAY — Nâng cấp AI/ML huấn luyện được trong Python & Dựng LiteLLM Proxy Gateway chống 429
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi:
+  1. Dựng bộ cấu hình **LiteLLM Proxy** (`deploy/litellm/`) chạy local qua Docker (`127.0.0.1:4000`), gom toàn bộ API key Gemini (xoay nhiều key) → Groq → OpenRouter → Ollama Local về 1 endpoint duy nhất chuẩn OpenAI-compatible để chống lỗi `429`.
+  2. Nâng cấp `Python/` bổ sung Local Semantic Embedding (`sentence-transformers` có fallback TF-IDF gắn nhãn rõ) và mô hình Supervised Learning dự đoán xác suất đậu (`hire_model_service.py`: `LogisticRegression` / `GradientBoostingClassifier`, cross-validation thật, feature importance Explainable AI, guard trung thực `insufficient_data` khi < 20 mẫu).
+- File thêm/sửa:
+  - `deploy/litellm/{config.yaml, docker-compose.litellm.yml, .env.example, README.md}` (0 secret thật).
+  - `Python/services/scoring/{ml_service.py, hire_model_service.py}`, `Python/controllers/ml_controller.py`, `Python/main.py`, `Python/tests/test_hire_model_and_ml.py`.
+  - `RecruitmentBackend/Controllers/Admin/SystemSettingsController.cs`: Thêm `GET /api/SystemSettings/ml-status` và `POST /api/SystemSettings/train-hire-model`.
+  - `ai-recruitment-frontend/src/features/admin/{services/systemSettingsService.ts, pages/SystemSettingsPage/components/SystemHealthAndBroadcastPanel.tsx}`: Hiển thị trạng thái mô hình ML & nút huấn luyện từ dữ liệu HR ngay trên `/admin/settings`.
+- Kiểm thử:
+  - Python unit tests (`test_hire_model_and_ml.py`) → 3/3 OK.
+  - Backend: `dotnet build` → 0 Error(s).
+  - Frontend: `npx.cmd tsc --noEmit` → 0 lỗi.
+
+### 2026-12-08 19:26 +07:00 — PUBLIC-JOBS-CATEGORY-AND-FILTER-SPEED — Tăng tốc bộ lọc việc làm (`IMemoryCache` Metadata) & Hiển thị Lĩnh vực/Cấp bậc trên `/`, `/jobs`, `/jobs/:id`
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi:
+  - `Controllers/Shared/MetadataController.cs`: Cache RAM 60 giây (`IMemoryCache`) + `AsNoTracking()` cho `/api/Metadata/{categories,job-levels,branches,criterion-groups}` giúp bộ lọc mở gần như tức thì.
+  - `DTOs/Responses/JobSummaryDto.cs` & `Services/Recruiter/Jobs/JobService.Public.cs`: Bổ sung `PositionName`, `CategoryName`, `JobLevelName`, `Deadline` cho cả `GetPublishedJobsAsync` và `GetPublishedJobByIdAsync`; hỗ trợ lọc theo ngành cha bao gồm toàn bộ chuyên ngành con; loại bỏ 1 vòng truy vấn `CountAsync()` thừa.
+  - `CandidateJobPage.tsx` & `JobDetailContent.tsx`: Hiển thị rõ tag **Lĩnh vực**, **Cấp bậc** và **Vị trí chuẩn** cả trên thẻ danh sách `/jobs`, Trang chủ `/` và trang chi tiết `/jobs/:id`.
+- Kiểm thử: `dotnet run` (build 0 lỗi) + `npx.cmd tsc --noEmit` (0 lỗi).
+
+### 2026-12-08 19:20 +07:00 — CANDIDATE-E2E-AUDIT-AND-FIXES — Kiểm thử E2E toàn bộ 8 trang Ứng viên bằng Chrome DevTools & Sửa lỗi phát hiện
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Tự đăng ký tài khoản ứng viên thử nghiệm (`ungvien.test01@gmail.com`), kiểm thử toàn bộ 8 trang Ứng viên/Công khai trên `1366×768` và sửa toàn bộ lỗi dữ liệu/điều hướng/UI phát hiện được.
+- Kết quả kiểm thử API trực tiếp: **100% HTTP 200 OK (0 lỗi 4xx/5xx)**, **0 lỗi UTF-8 mojibake**, **0 chuỗi `"No data"` tiếng Anh**.
+- Các lỗi phát hiện và đã sửa:
+  - **`/` (`HomePage.tsx`):** Chuẩn hóa mapping `salaryRange` ← `salary`, `branchName` ← `location`, `categoryName` ← `category`, `jobLevelName` ← `jobLevel` từ `GET /api/jobs/published` → hiển thị đúng lương, chi nhánh, bộ lọc địa điểm và số liệu Hero KPI.
+  - **Footer (`PublicFooter.tsx`):** Sửa liên kết hỏng `/candidate/applications` → `/my-applications` và `/candidate/cv-analysis` → `/jobs`.
+  - **`/jobs` (`CandidateJobPage.tsx`):** Sửa dropdown Sắp xếp hiển thị mã raw `"aiMatch"` sang `"Phù hợp nhất (AI)"` (mặc định `"newest"`) và rút gọn tiêu đề `"Lọc nâng cao"` → `"Bộ lọc"` tránh cắt chữ `"Lọc nâng c..."`.
+  - **`/jobs/:id` (`JobDetailContent.tsx`):** Bổ sung nút **Lưu tin tuyển dụng / Đã lưu tin** ngay bên cạnh nút Ứng tuyển (`POST /api/jobs/{id}/save` & `DELETE /api/jobs/{id}/unsave`).
+  - **`/candidate/dashboard` (`CandidateDashboardPage.tsx`):** Sửa thông báo gợi ý kỹ năng khi chưa có đơn ứng tuyển (`0` hồ sơ) thay vì báo xanh đã đáp ứng đầy đủ.
+- Kiểm thử: `npm run build` (`tsc -b && vite build`) → 0 lỗi.
+
+### 2026-12-08 19:03 +07:00 — UI-OVERLAP-SHADCN-STANDARD-FIX — Sửa triệt để toàn bộ lỗi đè chữ/tràn khung trên HR & Admin theo chuẩn `shadcn-admin` + `ui-ux-pro-max`
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Kiểm tra trực quan toàn bộ 12 trang HR và Admin trên khổ laptop `1366×768` với 14 tin tuyển dụng thật và sửa dứt điểm 6 lỗi đè cột / tràn khung nghiêm trọng + đồng bộ chuẩn `shadcn-admin` (`MoreOutlined` Dropdown `⋯`, CSS Grid KPI, Light Mode `#F8FAFC` / `#FFFFFF`, Royal Blue `#2563EB`).
+- Các lỗi đã sửa:
+  - **HR — `/recruiter/jobs` (`JobManagementPage.tsx`):** Bỏ `fixed: "right"` cột `Thao tác` (340px → 175px) bằng 2 nút chính (`Ứng viên` + `Chi tiết`) + `Dropdown` (`⋯`) cho các thao tác phụ (`Nhân bản`, `Sửa`, `Tạm ẩn`, `Lưu trữ`), không còn đè ngang cột `Theo dõi ứng viên`. Chuyển 5 thẻ KPI sang CSS Grid 100% chiều rộng.
+  - **HR — `/recruiter/applications` (`JobCampaignListPage.tsx`):** Đồng bộ 5 thẻ KPI sang CSS Grid 100% chiều rộng (hết khoảng trống thừa bên phải).
+  - **HR — `/recruiter/talent-pool` (`TalentPoolPage.tsx`):** Bỏ `fixed: "right"` và thu gọn cột `Thao tác` (350px → 240px), hết đè cột `Lịch sử ứng tuyển`.
+  - **HR — `/recruiter/schedules` (`InterviewSchedulePage.tsx`):** Đổi lịch tuần sang `grid-template-columns: repeat(7, minmax(0, 1fr))`, hiển thị đủ cả 7 ngày Thứ 2 → Chủ nhật không bị cắt `Thứ 7` / ẩn `Chủ nhật`.
+  - **Admin — `/admin/approval` (`JobApprovalPage.tsx` & `JobGridView.tsx`):** Bỏ `fixed: "right"` và thu gọn `Thao tác` từ `400px` → `195px` với `Dropdown` (`⋯`), hết cắt nút `Lưu trữ` và không che 4 cột dữ liệu; thu gọn footer card Bento Grid (`size="small"`, `flexWrap: "wrap"`) hết tràn viền 6px.
+  - **Admin — `/admin/organization` (`OrganizationManagementPage.tsx` & `BranchTab`, `CategoryTab`, `JobLevelTab`, `JobPositionTab`):** Thêm `minWidth: 0; overflow: hidden` cho cột phải và tách toolbar sang 2 hàng gọn gàng (`span={24}`), hết cắt nút `+ Thêm ...` ở mép phải và hết vỡ chữ `Hiển thị 12 / 12`.
+  - **Admin — `/admin/users`, `SideNav.tsx`, `SystemSettingsPage`:** Thu gọn nút `Đặt MK` (icon+tooltip) để nút `Khóa` không bị cắt; chống cắt badge số tin chờ duyệt trên Sidebar; rút gọn tiêu đề card Sức khỏe AI.
+- Kiểm thử: `npm run build` (`tsc -b && vite build`) → 0 lỗi.
+
+### 2026-12-08 18:36 +07:00 — DASHBOARD-PERF-CACHE-SHORTCIRCUIT — Tối ưu tốc độ tải Dashboard/Phân tích (`IMemoryCache` + Short-circuit bảng rỗng)
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Khắc phục tình trạng trang phân tích Admin/HR tải chậm 4–6 giây dù chưa có dữ liệu (do 10–11 truy vấn SQL nối tiếp tới SQL Server từ xa trên MonsterASP.NET).
+- Thay đổi:
+  - `Extensions/ServiceCollectionExtensions.cs`: Đăng ký `services.AddMemoryCache()`.
+  - `Services/Admin/Dashboard/DashboardService.{cs,Recruiter.cs,Performance.cs}`:
+    - Bật `IMemoryCache` TTL 25 giây cho kết quả Dashboard (`admin-stats`, `hr-stats`, `recruiter-performance`) và TTL 60 giây cho các danh mục tĩnh (`Categories`, `Positions`, `JobLevels`, `Branches`).
+    - Ngắt sớm (short-circuit) toàn bộ các truy vấn `Applications`, `ApplicationStatusHistories`, `InterviewSchedules` khi chưa có tin tuyển dụng hoặc chưa có hồ sơ ứng tuyển.
+- Kiểm thử: Đo thực tế trên `http://localhost:5286` (cold vs cached) và build `0 Error(s)`.
+
+### 2026-12-08 18:30 +07:00 — ADMIN-ORG-UX-MOLD-UNIFICATION — Thiết kế lại Danh mục tuyển dụng đồng nhất khuôn HR + Bảng dạng cây cha–con
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Làm lại bố cục `/admin/organization` đồng nhất 100% khuôn giao diện HR (`PageContainer` + 4 `StatCard` + Surface Card Light Mode) để người mới vào hiểu ngay cấu trúc vận hành.
+- Thay đổi:
+  - `OrganizationManagementPage.tsx`: Thay 6 tab ngang bằng thanh KPI 4 `StatCard` (click chuyển thẳng mục), thanh **Sơ đồ luồng vận hành 1 dòng** (`1. Chi nhánh → 2. Lĩnh vực → 3. Vị trí + 4. Cấp bậc → HR đăng tin → 5. Tiêu chí + 6. Kỹ năng AI`), và bố cục 2 cột Master–Detail chia 2 nhóm rõ ràng (*Cơ cấu tuyển dụng công ty* / *Cấu hình lõi chấm điểm AI*) kèm mô tả và số đếm live.
+  - `CategoryTab.tsx` & `JobLevelTab.tsx`: Nâng cấp bảng phẳng lên **Tree Table** (`expandable={{ defaultExpandAllRows: true }}`) phân tầng cha–con trực quan (tự động chuyển phẳng khi tìm kiếm/lọc).
+- Kiểm thử: `npm run build` (`tsc -b && vite build`) → 0 lỗi.
+
+### 2026-12-08 18:22 +07:00 — ADMIN-FEATURES-AND-ORG-CATALOG — Nâng cấp toàn diện chức năng Admin, gỡ JobLevel seeder & nhập bộ danh mục chuẩn qua API
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Triển khai đầy đủ các tính năng Admin nâng cao (Sửa hồ sơ Admin, Reset mật khẩu & Xuất CSV người dùng, Lý do từ chối mẫu khi duyệt tin, Giám sát sức khỏe DB/Python AI & Retry hàng đợi AI, Gửi thông báo toàn hệ thống), gỡ bỏ `JobLevelCatalogSeeder.SeedAsync` khỏi `Program.cs`, thêm nút Xóa cấp bậc và làm sạch/nhập mới bộ danh mục chuẩn qua REST API sống trên `localhost:5286`.
+- Thay đổi chính:
+  - **Backend:**
+    - `Program.cs`: Bỏ gọi `JobLevelCatalogSeeder.SeedAsync(context)` để không tự động chèn lại 19 cấp bậc cũ khi khởi động lại.
+    - `Controllers/Admin/AdminProfileController.cs`: Thêm `PUT /api/AdminProfile` lưu tên hiển thị, SĐT, phòng ban của Admin.
+    - `Controllers/Admin/UsersController.cs`: Chặn Admin tự khóa tài khoản đang đăng nhập và thêm `POST /api/Users/{id}/reset-password` (hash mật khẩu mới, reset lockout, ghi AuditLog).
+    - `Controllers/Admin/SystemSettingsController.cs`: Thêm `GET /api/SystemSettings/health` (kiểm tra SQL Server, Python AI `/health`, thống kê hàng đợi AI), `POST /api/SystemSettings/retry-failed-ai` và `POST /api/SystemSettings/broadcast`.
+  - **Frontend:**
+    - `AdminProfilePage.tsx`: Mở khóa chỉnh sửa & lưu hồ sơ quản trị viên, đồng bộ `localStorage` ngay lập tức.
+    - `UserManagementPage.tsx` & `userService.ts`: Thêm nút `Đặt MK` (Modal đặt lại mật khẩu) và nút `Xuất CSV`.
+    - `JobApprovalPage/components/RejectModal.tsx`: Thêm 4 nhãn lý do từ chối mẫu để chọn nhanh 1 click.
+    - `SystemSettingsPage.tsx` + `SystemHealthAndBroadcastPanel.tsx` & `systemSettingsService.ts`: Thêm bảng giám sát sức khỏe DB/AI + Retry AI lỗi + Form phát thông báo toàn hệ thống.
+    - `OrganizationManagementPage/components/JobLevelTab.tsx`: Bổ sung nút Xóa cấp bậc (`DELETE /api/JobLevels/{id}`).
+- Kiểm thử:
+  - Backend: `dotnet build` → **0 Error(s)**; Backend chạy live trên `http://localhost:5286` (tự áp dụng migration `AddJobPostingTitle`).
+  - Frontend: `npm run build` (`tsc -b && vite build`) → **0 lỗi** (10.22s).
+
+### 2026-12-08 18:10 +07:00 — ADMIN-LIVE-AUDIT-FIXES — Kiểm thử toàn bộ 9 trang Admin bằng Chrome DevTools & Sửa lỗi Frontend/UX
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Kiểm thử thực tế toàn bộ 9 trang Admin (kèm toàn bộ 6 tab của `/admin/organization`) trên `http://localhost:5173` với tài khoản Admin `[REDACTED]`; sửa toàn bộ lỗi mojibake, locale tiếng Anh, lỗ hổng tự khóa tài khoản và bổ sung tiện ích Audit Logs.
+- Kết quả kiểm thử API trực tiếp: **54/54 request API & SignalR đều trả HTTP 200 OK (0 lỗi 4xx/5xx)**.
+- Các lỗi phát hiện và đã sửa:
+  - **Lỗi UTF-8 mojibake (nghiêm trọng):** Khôi phục 100% không mất dữ liệu cho 6 file trong `OrganizationManagementPage/components/` (`BranchTab.tsx`, `CategoryTab.tsx`, `CriterionGroupTab.tsx`, `JobLevelTab.tsx`, `JobPositionTab.tsx`, `organizationUtils.ts`) → **`0` file mojibake còn lại trên toàn bộ Frontend `src/`**.
+  - **Việt hóa toàn cục Ant Design (`main.tsx`):** Bật `locale={viVN}` + `dayjs.locale("vi")` trong `<ConfigProvider>` → loại bỏ triệt để `"No data"` và `"10 / page"` tiếng Anh trên toàn ứng dụng.
+  - **Header Admin lặp tên (`ProfileDropdown.tsx`):** Hiển thị prefix email thay vì lặp `"Quản trị viên"` ở cả 2 dòng tên & vai trò.
+  - **Chặn tự khóa tài khoản Admin (`UserManagementPage.tsx`):** Vô hiệu hóa nút `"Khóa"` đối với chính tài khoản Admin đang đăng nhập kèm tooltip cảnh báo.
+  - **Việt hóa 4 mã quyền raw (`RolePermissionPage.tsx`):** Bổ sung nhãn tiếng Việt cho `train_ai_models`, `send_interview_emails`, `manage_talent_pool`, `use_chatbot`.
+  - **Nhất quán nhãn hiệu suất (`RecruiterPerformancePage.tsx`):** Đổi `"lỗi"` → `"bị từ chối"`, hiển thị `"N/A"` thay vì `"0%"` khi chưa có điểm AI trong modal chi tiết.
+  - **Hiển thị đúng môi trường (`SystemSettingsPage.tsx`):** Phân biệt `Development (Local)` và `Production / Active` theo `import.meta.env.MODE`.
+  - **Nâng cấp Nhật ký bảo mật (`AuditLogsPage.tsx`):** Bổ sung bộ lọc khoảng ngày (`DatePicker.RangePicker`) và nút **Xuất CSV** (UTF-8 BOM).
+- Kiểm thử: `npm run build` (`tsc -b && vite build`) → kiểm chứng 0 lỗi.
+
+### 2026-12-08 18:00 +07:00 — HR-OPTION-B-AND-UX-UPGRADES — Phương án B (Tiêu đề tin tuyển dụng + Chọn 2 chiều Vị trí/Chuyên ngành + Cấp bậc OptGroup) & Nâng cấp HR
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Giải quyết dứt điểm trải nghiệm chọn Lĩnh vực / Cấp bậc / Vị trí khi nhiều HR cùng đăng tin nhiều chi nhánh, đồng thời bổ sung các tính năng HR ưu tiên cao (Lưu nháp, Xóa tin nháp/chưa có ứng viên, chế độ xem Tất cả ứng viên, Ra quyết định nhanh khi so sánh, Sửa/Xóa ghi chú Talent Pool).
+- Thay đổi chính:
+  - **Backend & Migration:**
+    - `Models/JobPosting.cs`, `DTOs/Requests/CreateJobRequest.cs`, `DTOs/Responses/RecruiterCampaignSummaryDto.cs`: Thêm `Title` (`nvarchar(250)`, nullable để tương thích dữ liệu cũ — fallback sang `Position.PositionName`) và `SaveAsDraft` (`Status = "Draft"`).
+    - Sinh migration EF Core mới `AddJobPostingTitle` (`dotnet ef migrations add AddJobPostingTitle --configuration Release` → **Build succeeded. Done.**). Rollback: `dotnet ef database update 20261208102136_InitialCreate`.
+    - `JobService.{cs,RecruiterQueries,Public,Admin}.cs` & `JobsController.cs`: Hỗ trợ lưu/hiển thị `Title`, lưu nháp `Draft`, và thêm `DELETE /api/Jobs/{id}` (chỉ cho xóa tin `Draft/Pending/Rejected` chưa có ứng viên).
+    - `TalentPoolService.Management.cs` & `TalentPoolController.cs`: Thêm `PUT /api/TalentPool/{id}/notes/{interactionId}` và `DELETE /api/TalentPool/{id}/notes/{interactionId}` để HR sửa/xóa ghi chú nội bộ.
+  - **Frontend HR:**
+    - `CreateJobPage.tsx`: Thêm ô **Tiêu đề tin tuyển dụng**, bỏ khóa `disabled` trên **Vị trí tuyển dụng** để chọn 2 chiều (chọn Vị trí tự điền Chuyên ngành; chọn Chuyên ngành cha tự lọc luôn nhánh con), đổi **Cấp bậc (Level)** sang `Select` gom nhóm `OptGroup` 1-click (không chọn nhầm nhóm cha), thêm nút **Lưu bản nháp**.
+    - `JobCampaignListPage.tsx` + `AllApplicationsTableView.tsx` + `CampaignCard.tsx`: Thêm chuyển đổi `Theo chiến dịch` | `Tất cả ứng viên` ngay trên `/recruiter/applications`, hiển thị `title || position.name` và badge `Bản nháp`.
+    - `CandidateComparisonPage.tsx` + `ComparisonDecisionBar.tsx`: Bổ sung thanh **Ra quyết định nhanh** (Xem hồ sơ, Phỏng vấn, Offer, Từ chối) ngay dưới bảng so sánh.
+    - `TalentPoolDetailPage.tsx` & `talentPoolService.ts`: Bổ sung nút Sửa (Modal) và Xóa (`Popconfirm`) cho ghi chú `HrNote`.
+- Kiểm thử:
+  - Backend: `dotnet build` → **0 Error(s)**; `dotnet ef migrations add AddJobPostingTitle` → **Done**.
+  - Frontend: `npm run build` (`tsc -b && vite build`) → kiểm chứng 0 lỗi.
+  - Lưu ý: Khởi động lại Backend để tự động chạy migration `AddJobPostingTitle` và áp dụng API mới.
+
+### 2026-12-08 17:45 +07:00 — HR-LIVE-AUDIT-FIXES — Kiểm thử toàn bộ 8 trang HR bằng Chrome DevTools & Sửa lỗi Backend/Frontend phát hiện
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Kiểm thử thực tế toàn bộ 8 trang HR trên `http://localhost:5173` bằng Chrome DevTools với tài khoản Recruiter `[REDACTED]`; sửa triệt để lỗi UTF-8 mojibake, lỗi HTTP 500 trên `/api/Recruitment/hr/schedules`, lỗi HTTP 400 `"Không tìm thấy thông tin Nhà tuyển dụng."` trên `/api/TalentPool` & `/api/TalentPool/search`, và các lỗi UX/UI HR phát hiện được.
+- Nguyên nhân gốc & sửa lỗi:
+  - **Lỗi UTF-8 mojibake (`KhÃ´ng tÃ¬m tháº¥y thÃ´ng tin NhÃ  tuyá»ƒn dá»¥ng.`):** Do PowerShell 5.1 đọc/ghi lại không đặt `-Encoding UTF8` ở 11 file partial service (`ApplicationService.{cs,Candidate,Helpers,Recruiter,Rejection}.cs`, `CandidateComparisonService.{Parsing,Ranking}.cs`, `JobService.{cs,RecruiterQueries}.cs`, `TalentPoolService.{cs,Management}.cs`). Đã khôi phục 100% không mất dữ liệu về UTF-8 chuẩn (`0` file mojibake còn lại).
+  - **Lỗi HTTP 500 trên `GET /api/Recruitment/hr/schedules` (và toàn bộ `RecruitmentController`):** Do `FileService` khởi tạo `new Cloudinary(new Account(...))` trong constructor ngay cả khi `Cloudinary:CloudName` chưa cấu hình trong `appsettings.json`, gây crash DI khi kích hoạt `ApplicationService`. Đã sửa `FileService.cs` cho phép `_cloudinary = null` và fallback lưu cục bộ vào `Uploads/` khi chạy local không có Cloudinary.
+  - **Lỗi HTTP 400 `"Không tìm thấy thông tin Nhà tuyển dụng."`:** Khi tài khoản được nâng `RoleID = '2'` trực tiếp trong SQL mà chưa có dòng tương ứng trong bảng `Recruiters`, mọi HR service đều trả 400 cho tới khi người dùng vào `/recruiter/profile`. Đã tạo `Services/Recruiter/RecruiterProfileHelper.cs` (`EnsureRecruiterAsync` / `EnsureRecruiterIdAsync`) tự động khởi tạo hồ sơ `Recruiter` nếu tài khoản có `RoleID = '2'`, và tích hợp vào `AuthService.LoginAsync`, `TalentPoolService.{cs,Management,Search}`, `DashboardService.Recruiter`, `InterviewService`, `ApplicationService.{Recruiter,Rejection}`, `CandidateComparisonService`, `JobService.{cs,RecruiterQueries}`.
+  - **Frontend HR UX & chức năng bổ sung:**
+    - `layouts/components/ProfileDropdown.tsx`: Sửa lỗi header luôn hiện `"Người dùng"` do đọc `currentUser?.name` thay vì `currentUser?.fullName`.
+    - `TalentPoolPage.tsx` & `useTalentPool.ts`: Bổ sung inline `<Alert type="error" />` có nút `Thử lại` thay vì chỉ toast, và thay `"No data"` tiếng Anh bằng `<EmptyState />` tiếng Việt.
+    - `RecruiterProfilePage.tsx`: Việt hóa `locale.emptyText` cho bảng tin tuyển dụng mới nhất.
+    - `RecruiterJobDetailPage.tsx` + `components/JobDetailActionBar.tsx`: Bổ sung thanh thao tác nhanh cho HR (Xem ứng viên, Chỉnh sửa tin, Tạm ẩn / Mở lại tin, Nhân bản tin, Đăng lại tin hết hạn).
+- Kiểm thử:
+  - Backend: `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal` → **0 Error(s)**.
+  - Frontend: `npm run build` (`tsc -b && vite build`) → kiểm tra kết quả bên dưới.
+  - Lưu ý: Cần khởi động lại Backend để bản build C# mới có hiệu lực trên `localhost:5222`.
+
+### 2026-12-08 17:27 +07:00 — DB-ACCOUNT-ROLEID-ONLY — Bỏ hẳn cột `Account.Role` (text), chuẩn hóa 3NF chỉ giữ duy nhất `Account.RoleID` FK
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi:
+  - `Models/Account.cs`: Xóa cột `Role` (text), đặt `RoleID` là `[Required] [MaxLength(450)]` FK `Restrict` → `Roles.RoleID`.
+  - Cập nhật 6 file Backend sang đọc `RoleEntity.Name`: `AuthService.cs`, `UserService.cs`, `RolesController.cs`, `AdminProfileController.cs`, `DashboardService.cs`, `JobService.cs`.
+  - Sinh lại duy nhất 1 bản migration sạch `InitialCreate` (`dotnet ef migrations add InitialCreate` → **Build succeeded. Done.**).
+
+### 2026-12-08 17:00 +07:00 — SWARM-DB-FK-HR-TRACKING — Chuẩn hóa toàn bộ Database FK/Indexes & Nâng cấp hệ thống theo dõi chiến dịch/ứng viên HR
+
+- Trạng thái: `ĐÃ XONG` cục bộ và đã được kiểm chứng độc lập qua Swarm `verifier` (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Xử lý triệt để các lỗi thiết kế khóa ngoại (`Account.RoleID` ↔ `Roles`, 10 bảng thiếu FK, Unique Indexes, tránh MSG 1785 Multiple Cascade Paths), sửa 4 lỗi nghiệp vụ HR và bổ sung bộ tính năng theo dõi chiến dịch, ứng viên, thao tác hàng loạt & xuất CSV cho HR.
+- Thay đổi chính:
+  - **Database Schema & Migration (`db-architect`):**
+    - Chuẩn hóa `Account.RoleID` (FK `Restrict` → `Roles.RoleID`) + đồng bộ `AuthService.cs`, `UserService.cs`, `RolesController.cs` (chặn xóa role đang có tài khoản).
+    - Bổ sung toàn bộ FK + `MaxLength` + `DeleteBehavior.Restrict`/`SetNull` (0 lỗi Multiple Cascade Paths trên SQL Server) cho `JobPostings`, `RecruiterBranches`, `CandidateCVs`, `CvBuilderDocuments`, `JobCriteria`, `ApplicationStatusHistories`, `TalentPoolCandidates`, `TalentPoolInteractions`, `EmailLogs` (thêm `RecruiterID`), `AuditLogs` (thêm `AccountID`).
+    - Thêm Unique & Performance Indexes: `Accounts.Email`, `Roles.Name`, `SavedJobs(CandidateID, JobID)`, `Skills.Name`, `Applications(JobID, Status)`, `JobPostings(PositionID)`, `Notifications(AccountID, IsRead, CreatedAt)`, `EmailLogs(RecruiterID, SentAt)`, `AuditLogs(AccountID)`.
+    - Xóa 2 model mồ côi `Models/JobPosition.cs`, `Models/CandidateProfile.cs`; sinh lại duy nhất 1 migration sạch `Migrations/20261208095733_InitialCreate.cs`.
+  - **HR Backend (`hr-backend`):**
+    - Mở rộng `GET /api/Jobs/my-campaigns` & `my-jobs` trả đầy đủ chỉ số theo dõi từng tin: `daysSincePosted`, `daysRemaining`, `isExpired`, `totalApplications`, `unreadCount` (chưa xem), `reviewedCount` (đã xem), `interviewCount` (phỏng vấn), `offerCount`, `rejectedCount` (từ chối), `highFitCount` (AI ≥ 70%), `averageFitScore`.
+    - Sửa 4 lỗi nghiệp vụ: mở quyền `RetryAiEvaluation` cho `Recruiter/HR/Admin`; đồng bộ phân quyền `RecruiterBranches` cho `ApplicationService` & `InterviewService` & `DashboardService.Recruiter`; gắn `EmailLog.RecruiterID` để không mất log email Talent Pool; trả `statusHistory` thật từ `ApplicationStatusHistories`.
+    - Thêm 3 endpoint tiện ích HR: `POST /api/Jobs/{id}/clone`, `POST /api/Recruitment/applications/bulk-status`, `POST /api/TalentPool/from-application/{applicationId}`.
+  - **HR Frontend (`hr-frontend`):**
+    - `JobCampaignListPage` (329 dòng) & `JobManagementPage` (364 dòng): dải 5 `StatCard` tổng quan, badge theo dõi chi tiết trên từng tin (*Đăng X ngày trước*, *Còn Y ngày*, *Chưa xem / Đã xem / Phỏng vấn / Offer / Từ chối*, *Phù hợp cao*), nút **Nhân bản tin (Clone)** và **Xuất CSV**.
+    - `CampaignApplicationsPage` (413 dòng) & `CandidateDetailPage` (384 dòng): thanh **Bulk Actions** (đổi trạng thái/từ chối hàng loạt, Xuất CSV), nút **Đánh giá AI lại**, **Lưu Talent Pool**, thao tác nhanh & **Timeline lịch sử thật** thay cho 4 dòng hardcode.
+    - Sửa phân trang `CandidateSearchPage` (266 dòng), sửa chính tả `"Trình độ Học vấn"` ở `useRecruiterDashboard.ts`, thay `<Spin>` bằng `<Skeleton>` ở `CandidateComparisonPage` (143 dòng).
+- Lệnh kiểm thử và kết quả (`verifier` độc lập):
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)**.
+  - `npm.cmd run build` (`tsc -b && vite build`): **Đạt — 0 lỗi**.
+  - `git diff --check -- ai-recruitment-frontend/src/features/recruiter/ RecruitmentBackend/`: **Đạt — 0 lỗi**.
+- Lưu ý DB: Vì đã sinh lại `Migrations/20261208095733_InitialCreate.cs`, trên MonsterASP.NET/local DB hiện tại cần làm sạch bảng cũ (nếu đã lỡ chạy bản `InitialCreate` cũ) rồi khởi động lại Backend để `MigrateAsync()` tạo bộ bảng có đầy đủ FK & Unique Index mới.
+
+### 2026-12-08 16:34 +07:00 — UI-CHATBOT-LOGO-UNIFY — Đồng bộ logo Option 1 toàn app & nâng cấp giao diện `CandidateChatbot`
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi:
+  - `src/components/common/AiCoreIcon.tsx` & `public/favicon.svg` & `index.html`: Đồng bộ logo thương hiệu **Option 1** (chữ R Royal Blue `#2563EB` + tia sáng AI Insight Emerald `#10B981`) cho toàn bộ app và tab trình duyệt.
+  - `src/features/candidate/components/CandidateChatbot/CandidateChatbot.tsx` & `ChatbotMessageBubble.tsx` [NEW]: Nâng cấp hoàn toàn giao diện Chatbot theo đúng ngôn ngữ Trang chủ (header `#0F172A`, logo `AiCoreIcon`, bong bóng phẳng, gợi ý câu hỏi nhanh, bỏ emoji/icon cũ và tách file 636 dòng thành 2 file ≤ 360 dòng).
+  - `src/layouts/AuthLayout.tsx` & `AdminDashboardPage.tsx` & `PublicLayout.tsx`: Xóa SVG lục giác cũ trùng lặp, thay bằng `AiCoreIcon` dùng chung và khôi phục hiển thị `<CandidateChatbot />` trên mọi trang công khai.
+  - `HomeFeaturedJobsSection.tsx`: Khắc phục lỗi hiện 2 thông báo chồng nhau (Alert lỗi + EmptyState) khi gọi API lỗi.
+- Lệnh kiểm thử và kết quả: `npm run build` (`tsc -b && vite build`) → **Đạt — 0 lỗi** (16,95s).
+
+### 2026-12-08 16:20 +07:00 — UI-PUBLIC-LAYOUT-AUTH-FIX — Sửa lỗi Auth đa vai trò trên `PublicLayout` & tái thiết lập Header chuẩn TopCV + Footer 4 cột
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Khắc phục lỗi người dùng đã đăng nhập (Admin / Recruiter / HR) ra trang chủ vẫn thấy nút "Đăng nhập / Đăng ký" do `PublicLayout` cũ chỉ kiểm tra `user.role === "Candidate"`, đồng thời tách gọn `PublicLayout.tsx` (799 dòng) thành 3 file chuẩn TopCV/ITviec.
+- Thay đổi:
+  - `src/layouts/components/PublicHeader.tsx` [NEW]: Header dính `68px` dùng chung `AiCoreIcon`; nhận diện đúng mọi vai trò (`Admin`, `Recruiter`, `HR`, `Candidate`) qua `authService.isAuthenticated()`, hiển thị Avatar + tên + vai trò + nút vào nhanh `Trang Quản trị` / `Cổng Recruiter` + chuông thông báo + menu Dropdown Đăng xuất; chỉ hiển thị `Đăng nhập`, `Đăng ký`, `Đăng tuyển & tìm hồ sơ` khi chưa đăng nhập; có Mobile Drawer đồng bộ.
+  - `src/layouts/components/PublicFooter.tsx` [NEW]: Footer 4 cột nền `#0F172A` đầy đủ liên kết Ứng viên, Nhà tuyển dụng, Quản trị và Thông tin nền tảng.
+  - `src/layouts/PublicLayout.tsx`: Rút từ 799 dòng → ~215 dòng, đồng bộ trạng thái auth theo route & sự kiện `storage`, giữ nguyên SignalR `/hubs/notifications`, thanh sub-nav của Ứng viên và `CandidateChatbot`.
+- Lệnh kiểm thử và kết quả: `npm run build` (`tsc -b && vite build`) → **Đạt — 0 lỗi** (11,46s).
+
+### 2026-12-08 16:15 +07:00 — UI-HOMEPAGE-TOPCV-BEVIETNAM — Đổi font toàn app sang `Be Vietnam Pro` & thay mới `HomePage` theo chuẩn TopCV/ITviec + `ui-ux-pro-max`
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Đổi font toàn ứng dụng sang `Be Vietnam Pro` tối ưu hiển thị tiếng Việt, thay `HomePage.tsx` (1.607 dòng) bằng bộ component module chuẩn cổng tuyển dụng Việt Nam kết hợp Design System từ skill `ui-ux-pro-max`, và dọn thư mục thử nghiệm `frontend-v2/`.
+- Thay đổi:
+  - Cài skill `ui-ux-pro-max` vào `.agents/skills/ui-ux-pro-max`.
+  - Đổi font toàn dự án sang `Be Vietnam Pro` (400/500/600/700) tại `ai-recruitment-frontend/index.html`, `src/index.css`, `src/constants/theme.ts`.
+  - Thay `HomePage.tsx` (1.607 dòng → 102 dòng) bằng 4 component con trong `features/public/pages/HomePage/components/`:
+    - `HomeHeroSection.tsx`: Hero nền tối + thanh tìm việc + Danh mục ngành nghề nhanh + Thị trường việc làm hôm nay (số liệu thật) + CTA Phân tích CV AI.
+    - `HomeFeaturedJobsSection.tsx`: Lưới việc làm 3 cột mật độ chuẩn TopCV/VietnamWorks, bộ lọc nhanh hiển thị trực tiếp, đủ Skeleton / Inline Error / EmptyState.
+    - `HomeCvToolsSection.tsx`: 2 thẻ công cụ CV Builder chuẩn ATS & Phân tích CV AI.
+    - `HomeAboutAndEmployerSection.tsx`: Giới thiệu nền tảng RecruitInsight AI + Quy trình 3 bước Funnel + Banner Doanh nghiệp & HR.
+  - Xóa thư mục thử nghiệm `frontend-v2/`.
+- Lệnh kiểm thử và kết quả: `npm run build` (`tsc -b && vite build`) → **Đạt — 0 lỗi** (13,17s).
+
+### 2026-12-08 15:23 +07:00 — ADMIN-SKILLS-TAXONOMY — Mở rộng Backend quản lý kỹ năng AI, tách gọn `OrganizationManagementPage` & thêm tab Từ điển kỹ năng
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Giải quyết khoảng trống Admin chưa có giao diện quản lý từ điển kỹ năng chuẩn/alias và hàng chờ phát hiện từ CV (`SkillDiscoveryService`), đồng thời tách gọn `OrganizationManagementPage.tsx` (1.643 dòng → 102 dòng + 6 tab con ≤ 450 dòng).
+- Thay đổi:
+  - **Backend (`SkillsController.cs`, `SkillDiscoveryService.cs`):**
+    - Bổ sung `ReadQueueAsync` vào `SkillDiscoveryService.cs`.
+    - Thêm các endpoint `[Authorize(Roles = "Admin")]`: `GET /api/Skills/manage`, `POST /api/Skills` (tạo kỹ năng chuẩn + danh sách alias ban đầu), `PUT /api/Skills/{skillId}/approve`, `DELETE /api/Skills/{skillId}`, `GET /api/Skills/discovery-queue`, `POST /api/Skills/discovery-queue/collect`.
+  - **Frontend (`features/admin/`):**
+    - Thêm `services/skillCatalogService.ts`.
+    - Tách `OrganizationManagementPage.tsx` thành `components/{organizationUtils.ts, CategoryTab.tsx, JobPositionTab.tsx, JobLevelTab.tsx, BranchTab.tsx, CriterionGroupTab.tsx}`.
+    - Thêm mới `components/SkillTaxonomyTab.tsx` chuẩn `shadcn-admin` (3 chỉ số tóm tắt, `TableToolbar` + `Segmented`, quản lý tag bí danh inline, modal thêm kỹ năng chuẩn + bí danh, Drawer **Hàng chờ từ CV** với nút quét lại & duyệt 1 click).
+- Lệnh kiểm thử và kết quả:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)** (9,81s).
+  - `npx tsc --noEmit`: **Đạt — 0 lỗi**.
+
+### 2026-12-02 15:36 +07:00 — UI-REDESIGN-PHASE-2A — Tái thiết lập `AdminDashboardPage` & `RecruiterDashboardPage` chuẩn `shadcndashboard` + mở rộng chỉ số trạng thái tin ở Backend
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho Giai đoạn 2A (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Loại bỏ khối bộ lọc cồng kềnh 2 tầng trên đầu Dashboard, đưa 4 KPI card + biểu đồ chính + phân bổ trạng thái tin lên ngay màn hình đầu tiên, đồng thời mở rộng API Backend trả thêm breakdown tin tuyển dụng thật.
+- Thay đổi:
+  - **Backend (`DashboardService.cs` & `DashboardService.Recruiter.cs`):** Bổ sung `totalJobs`, `activeJobs`, `pendingJobs`, `closedJobs`, `rejectedJobs` vào `quickMetrics` (tính từ tập job đã tải sẵn, 0 truy vấn DB phát sinh, tương thích ngược 100%).
+  - **Frontend (`AdminDashboardPage.tsx`, `useAdminDashboard.ts`):** Đưa `RangePicker` + nút `Bộ lọc` gập/mở (kèm badge số filter đang bật) + nút `Đặt lại` lên cùng hàng tiêu đề; lưới 16/8 gồm `ActivityTrendChart` bên trái và panel **Trạng thái tin tuyển dụng** (`StatusBadge` + số lượng) + **Hoạt động hôm nay** bên phải; hàng 3 chia 10/7/7 cho Phễu chuyển đổi, Tỷ trọng lĩnh vực và Tỷ lệ lỗi OCR/NLP; bổ sung `<Skeleton>` cho cả hàng biểu đồ.
+  - **Frontend (`RecruiterDashboardPage.tsx`, `dashboardService.ts`):** Nút `Bộ lọc` gập/mở ở header, thay 4 `<Statistic>` cũ bằng `StatCard` phẳng kèm breakdown tin tuyển dụng, thêm thanh tóm tắt nhanh gọn 1 hàng, thay `<Spin>` toàn trang bằng `<Skeleton>`.
+- Lệnh kiểm thử và kết quả:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)**.
+  - `npx tsc --noEmit` & `npm run build`: **Đạt — 0 lỗi** (25,73s).
+
+### 2026-12-02 15:30 +07:00 — UI-REDESIGN-PHASE-1 — Nâng cấp Design System, Sidebar sáng phẳng kiểu `shadcn-admin`, Sticky Topbar & Component dùng chung
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho Giai đoạn 1 theo `ui_redesign_plan.md` (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Chuyển khung vỏ quản trị/tuyển dụng sang ngôn ngữ thiết kế SaaS phẳng, sắc nét kiểu `satnaing/shadcn-admin` trên nền React 19 + Ant Design 6 + `appTheme` Light Mode (không cài thêm Tailwind/shadcn).
+- File đã sửa/thêm:
+  - `ai-recruitment-frontend/src/constants/theme.ts`: Tinh chỉnh thang cỡ chữ B2B (`14px`), thêm token `primarySoft`, `surfaceMuted`, `surfaceHover`, `textMuted`, chuẩn hóa `siderWidth: 256`, `headerHeight: 60`, `contentMaxWidth: 1440`.
+  - `ai-recruitment-frontend/src/main.tsx`: Đồng bộ `ConfigProvider.theme.components` (`Layout`, `Menu` light mode, `Table` header xám nhạt, `Button`/`Input`/`Select`/`DatePicker` 38px radius 8, `Card` radius 12, `Tabs`, `Segmented`, `Tag`, `Drawer`).
+  - `ai-recruitment-frontend/src/index.css`: Thêm utility `.tabular-nums`, `.saas-card`, `.saas-sidebar-menu`, `.saas-table-card`.
+  - `ai-recruitment-frontend/src/layouts/components/SideNav.tsx`: Chuyển sang Sidebar sáng phẳng (`#FFFFFF` + viền `#E2E8F0`), dùng lại `AiCoreIcon` dùng chung (bỏ SVG inline), icon đơn sắc kế thừa `currentColor` chuyển Royal Blue `#2563EB` trên nền `#EFF6FF` khi active, mobile `Drawer` sáng (`styles.body`).
+  - `ai-recruitment-frontend/src/layouts/MainLayout.tsx`: Topbar dính (`position: sticky`) kính mờ `60px`, Breadcrumb + nút `Ctrl K` gọn, căn giữa nội dung `maxWidth: 1440px`.
+  - `ai-recruitment-frontend/src/components/common/PageContainer.tsx`, `StatCard.tsx`, `TableToolbar.tsx`: Tái thiết lập phẳng kiểu `shadcn-admin` / `shadcndashboard` (bỏ thanh accent 3px trên `StatCard`, dùng `tabular-nums`, `TableToolbar` hỗ trợ prop `filters`).
+  - `ai-recruitment-frontend/src/components/common/StatusBadge.tsx` [NEW]: Khóa màu và nhãn tiếng Việt nhất quán cho trạng thái Job / Application / Account.
+- Lệnh kiểm thử và kết quả: `npx tsc --noEmit` & `npm run build` (`tsc -b && vite build`) → **Đạt — 0 lỗi** (16,57s).
+- Bước tiếp theo: Chuyển sang **Giai đoạn 2 (Admin & Recruiter Dashboard + Workspace + rà soát mở rộng chỉ số thống kê Backend)**.
+
+### 2026-12-02 15:14 +07:00 — DB-INITIAL-MIGRATION — Tạo mới bản migration gốc `InitialCreate` sau khi làm sạch DB
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Người dùng đã xóa sạch dữ liệu & lịch sử migration cũ trên môi trường dev chưa production; tạo lại 1 bản migration duy nhất `InitialCreate` đại diện toàn bộ schema hiện tại.
+- Lệnh kiểm thử và kết quả: `dotnet ef migrations add InitialCreate` → **Build succeeded. Done.** (exit code 0).
+- Cách rollback: Chạy `dotnet ef migrations remove` (khi chưa apply) hoặc khôi phục lại thư mục `Migrations/` từ Git commit `HEAD`.
+
+### 2026-12-02 15:01 +07:00 — PYTHON-CACHE-TEST — Bổ sung `setdefault`/`__getitem__` cho `BoundedTTLCache` & chạy `unittest` Python
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi:
+  - `Python/core/cache.py`: Bổ sung `setdefault`, `__getitem__`, `__setitem__` cho `BoundedTTLCache` (phát hiện qua `unittest` khi `cv_analysis_service.cache_document_extraction` gọi `TEXT_CACHE.setdefault(...)`).
+  - `RecruitmentBackend/RecruitmentBackend/RecruitmentBackend.csproj`: Bổ sung `<RollForward>Major</RollForward>` để chạy local trên ASP.NET Core 10.0 x64 sẵn có mà vẫn giữ `net8.0` trên Docker.
+- Kiểm thử:
+  - `Python\venv\Scripts\python.exe -m unittest tests/test_cv_analysis_extraction_gate.py tests/test_stage1_security_and_store.py -v`: **7/7 OK**.
+  - `Python\venv\Scripts\python.exe -m unittest discover -s tests`: **95/103 đạt** (8 case còn lại thuộc `test_gemini_failover` và `test_timeline_service` phụ thuộc `GEMINI_API_KEY` và `runtime-data/approved_skill_taxonomy.json` chưa có trên máy local).
+
+### 2026-12-02 14:38 +07:00 — LOCAL-START-BAT — Thêm `start-local.bat` khởi động nhanh cả 3 tầng cục bộ
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi: Tạo `start-local.bat` tại thư mục gốc mở đồng thời 3 cửa sổ riêng cho Python AI (`uvicorn main:app --port 8000 --reload`, tự dò `venv` / `.venv` / `python` / `py -3`), Backend .NET 8 (`dotnet run --launch-profile http` cổng `5286`) và Frontend Vite (`npm run dev` cổng `5173`).
+
+### 2026-12-02 14:35 +07:00 — VPS-PORTAINER — Thêm compose Portainer CE (bind loopback 127.0.0.1:9443)
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi: Thêm `deploy/vps/docker-compose.portainer.yml` dùng `portainer/portainer-ce:lts`, tách riêng khỏi `docker-compose.yml` production, chỉ bind `127.0.0.1:9443:9443` để truy cập an toàn qua SSH tunnel, giới hạn 256MB RAM / 0.5 CPU / 128 PIDs và xoay vòng log.
+
+### 2026-12-02 14:30 +07:00 — REFACTOR-DOCKER-SYNC — Đồng bộ `package-lock.json` & tối ưu 3 Dockerfile
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi:
+  - Chạy `npm install --package-lock-only` trong `ai-recruitment-frontend/` để đồng bộ `package-lock.json` với `package.json` (đảm bảo `RUN npm ci` trong Docker build không bị lỗi lệch lockfile).
+  - `Python/Dockerfile`: Thêm `ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1`.
+  - `Python/.dockerignore`: Thêm `runtime-data/` và `.pytest_cache/`.
+  - `RecruitmentBackend/Dockerfile`: Bỏ bước `dotnet build` thừa trước `dotnet publish`, dùng `dotnet publish ... --no-restore` (chỉ build 1 lần).
+  - `ai-recruitment-frontend/Dockerfile`: Đổi `EXPOSE 80` → `EXPOSE 80 443`.
+- Kiểm thử: `npm.cmd install --package-lock-only` exit code 0; `git diff --check` exit code 0.
+
+### 2026-12-02 14:26 +07:00 — REFACTOR-PYTHON-ROOT — Dọn gọn thư mục gốc `Python/` (chỉ giữ `main.py`)
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Thay đổi:
+  - Chuyển `Python/nlp_processor.py` → `Python/services/extraction/nlp_processor.py` và cập nhật toàn bộ `import nlp_processor`, `from nlp_processor import ...`, `patch("nlp_processor...")` trong `controllers/`, `services/`, `tests/`, `tools/`.
+  - Chuyển `Python/benchmark_cv_extraction.py` và `Python/benchmark_layout_extraction.py` → `Python/tools/` (cập nhật `PYTHON_ROOT = Path(__file__).resolve().parents[1]` và `sys.path`).
+  - Giữ duy nhất `Python/main.py` ở gốc `Python/` làm entrypoint FastAPI (`uvicorn main:app` trong `Dockerfile`).
+  - Cập nhật `AGENTS.md`.
+- Kiểm thử: Quét đệ quy 0 import `nlp_processor` cũ còn sót; `git diff --check` exit code 0.
+
+### 2026-12-02 14:19 +07:00 — REFACTOR-SERVICES-SPLIT — Tách nhỏ 5 Backend service >600 dòng & phân nhóm Python/services/ thành 4 thư mục con
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Giảm kích thước toàn bộ file Backend Service xuống dưới 490 dòng bằng `partial class`, đồng thời loại bỏ trạng thái phẳng 18 file ở `Python/services/` bằng 4 thư mục con rõ ràng (`extraction/`, `scoring/`, `llm/`, `mining/`) và `core/runtime_paths.py`.
+- Quyết định kỹ thuật quan trọng:
+  - **Backend (`Services/Recruiter/`):**
+    - `Applications/ApplicationService`: tách từ 2 file (954 & 635 dòng) thành 5 partial file (`ApplicationService.cs` 428, `.Candidate.cs` 360, `.Helpers.cs` 195, `.Recruiter.cs` 350, `.Rejection.cs` 295).
+    - `Comparison/CandidateComparisonService.Parsing.cs` (936 dòng): tách thành `.Parsing.cs` (438), `.Ranking.cs` (390) và `.Models.cs` (140).
+    - `TalentPool/TalentPoolService.cs` (742 dòng): tách thành `TalentPoolService.cs` (328) và `.Management.cs` (433).
+    - `Jobs/JobService.cs` (741 dòng): tách thành `JobService.cs` (429) và `.RecruiterQueries.cs` (330).
+  - **Python (`Python/services/` & `Python/core/`):**
+    - Chia thành 4 package con có `__init__.py`: `extraction/` (4 file), `scoring/` (4 file), `llm/` (3 file), `mining/` (6 file); chuyển `runtime_paths.py` sang `Python/core/runtime_paths.py` và thêm `Python/core/__init__.py`.
+    - Cập nhật độ sâu `__file__` cho `services/extraction/document_layout_service.py` (`parents[2]` → `parents[3]`) và `services/llm/gemini_service.py` (thêm 1 cấp `os.path.dirname`).
+    - Cập nhật toàn bộ import và target `patch(...)` trong `controllers/`, `services/`, `tests/`, `tools/`, `main.py`, `nlp_processor.py`, `benchmark_*.py`, `scratch/`.
+  - **Cập nhật rule:** Đồng bộ đường dẫn `Python/services/{extraction, scoring, llm, mining}/` và `Python/core/` trong `AGENTS.md`.
+- Lệnh kiểm thử và kết quả thực tế:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)**, 447 warning legacy (7,24s). Không còn file Backend Service nào vượt quá 486 dòng.
+  - Quét import Python bằng `Select-String`: **0 import/patch cũ còn sót**.
+  - Lưu ý: Máy Windows không có sẵn runtime Python nên `python -m unittest discover -s tests` cần chạy trong Docker/Python 3.10 trước khi deploy.
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push; VPS đang tắt.
+
+### 2026-12-02 14:12 +07:00 — REFACTOR-STAGE-6-RULES — Hoàn tất Python AI, sửa rollback deploy.sh & cập nhật bộ quy tắc kiến trúc theo Role
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho Giai đoạn 6 (Python AI, `deploy.sh`) và chuẩn hóa 2 file rule (`AGENTS.md`, `.agents/AGENTS.md`) khớp với kiến trúc Role mới (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Khép sạch các lỗi logic/bảo mật còn lại ở Python AI, gỡ dependency & script chết, sửa script rollback VPS và đồng bộ bộ quy tắc dự án theo cấu trúc 3 tầng chuẩn Role.
+- Quyết định kỹ thuật quan trọng:
+  - **Python AI Logic & Bảo mật:**
+    - `Python/services/cv_analysis_service.py`: Áp dụng `partition_red_flags` và `collect_reclassified_improvements` trong `preview_resume_sync` để đồng nhất với luồng `analyze_cv_deep`.
+    - `Python/services/scoring_service.py`: Sửa `reconcile_timeline_criteria` khớp ranh giới từ (tránh `"java"` khớp nhầm `"javascript"`); tính `matched_skills`/`missing_skills` thực tế cho nhánh mặc định; truyền `cv_text=cv_text` vào `get_fallback_star_tips`; trả `"skill_mining_context": mining_context` trong `analyze_cv_deep`.
+    - `Python/services/gemini_service.py`: Đổi `load_dotenv(..., override=False)` để tôn trọng biến môi trường container; chia batch `embed_content_with_retry` theo từng lô tối đa 100 item.
+    - `Python/services/email_service.py`: Dùng `html.escape()` cho `candidate_name`, `job_title`, `reject_reason` ở cả 2 nhánh `invite` và `reject`, đồng thời sửa thẻ `<p>` lồng nhau.
+    - `Python/services/doc_parser_service.py`: Đổi nhãn phân loại `legacy_or_vision_fallback` → `legacy_local_fallback` cho đúng thực tế luồng chạy.
+  - **Dọn dẹp Python & Deploy:**
+    - Xóa khối `import spacy` chết ở `Python/nlp_processor.py`, gỡ `spacy==3.7.4` và `pandas==2.2.1` khỏi `Python/requirements.txt`.
+    - Xóa 4 script legacy không còn được import ở runtime: `Python/pdf_extractor.py`, `Python/auto_trainer.py`, `Python/data_augmenter.py`, `Python/generate_seed_cvs.py`.
+    - Cập nhật `Python/.dockerignore` loại trừ `tests/`, `test_data/`, `tools/`, `*.md`.
+    - Sửa `deploy/vps/deploy.sh`: dùng `docker compose "${compose_profile[@]}" ps -q "$service"` và gọi `trap - ERR; rollback; exit 1` tường minh khi hết thời gian chờ healthcheck.
+  - **Cập nhật bộ quy tắc kiến trúc theo Role:**
+    - `AGENTS.md`: Thêm Mục 6 quy định kiến trúc chuẩn theo Role cho cả Frontend (5 Role + `core/`), Backend (`Controllers/` & `Services/` theo Role, 5 Boundary Interface, `partial class`, Resource-Based Auth, `IAiEvaluationQueue`) và Python (`core/`, `controllers/`, `services/` theo 4 nhóm Extraction/Scoring/LLM/Mining).
+    - `.agents/AGENTS.md`: Cập nhật Mục 10 theo đúng cấu trúc 5 Role (`admin`, `auth`, `candidate`, `public`, `recruiter`), hạ tầng `src/core/`, quy tắc *Avoid Barrel Files (Vite 7)* và bỏ các mục cũ đã hoàn tất.
+- Lệnh kiểm thử và kết quả thực tế:
+  - `git diff --check`: **Đạt** (sau khi xóa 1 dòng trống cuối `AGENTS.md`).
+  - Lưu ý môi trường Python: Máy Windows hiện tại không cài sẵn `python` / `Python\venv` trong `PATH` nên chưa chạy được `python -m unittest` cục bộ; cần chạy `python -m unittest discover -s tests` trong môi trường Python 3.10 hoặc Docker container `ai-service` trước khi deploy.
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push; VPS đang tắt.
+- Bước tiếp theo: Người dùng review toàn bộ `git diff`, chạy test Python trong container/môi trường Python 3.10, sau đó tự commit/push theo nhu cầu.
+
+### 2026-12-02 14:01 +07:00 — REFACTOR-FRONTEND-ROLES — Gom Frontend về đúng 5 Role, xóa 7 trang chết, gỡ mock AuditLogs & dọn nốt JobService
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho toàn bộ phần Frontend theo 5 Role và dọn nốt 2 điểm thừa cuối ở Backend (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Loại bỏ 6 thư mục domain thừa trong `src/features/`, xóa 7 trang/component chết đã xác minh, hợp nhất 3 cặp service phân nhánh, gỡ hoàn toàn dữ liệu mock trong `AuditLogsPage`, sửa bảo mật UI và dọn nốt fallback chết ở `JobService`.
+- Quyết định kỹ thuật quan trọng:
+  - **Backend (`JobService`):** Bỏ email giả `"hr@system.com"` / `"HR_SYSTEM"` ở `JobService.Admin.cs:62-64` (đổi thành `""` / `"Chưa gán HR"`); xóa ~95 dòng `fallbackQuery` chết và bị ghi đè trắng ở `JobService.Public.cs`.
+  - **Frontend — Gom về đúng 5 Role (`admin`, `auth`, `candidate`, `public`, `recruiter`):** Đổi `features/candidate-portal` → `features/candidate`, chuyển `CandidateChatbot` vào `features/candidate/components/`; chuyển `admin-settings` vào `features/admin/`; chuyển `talentPoolService` & `candidateComparisonService` vào `features/recruiter/services/`; xóa 6 thư mục thừa (`admin-settings`, `applications`, `candidates`, `dashboard`, `jobs`, `talent-pool`).
+  - **Hợp nhất 3 cặp service phân nhánh:** Hợp nhất `recruitmentService.ts` (giữ `suggestedToEmail`/`suggestedCcEmail` + `retryMyApplicationAi`/`withdrawMyApplication`), `jobService.ts` (giữ `getPublishedJobCount` + `getMyCampaigns` + `category.parentId`), `dashboardService.ts` (giữ bản mới đầy đủ nhất tại `features/admin/services/dashboardService.ts`).
+  - **Xóa 7 trang/component chết đã xác minh 0 reference:** `AppHeader.tsx`, `UploadCVPage`, `CVRankingPage`, `BranchManagementPage`, `CategoryManagementPage`, `JobLevelManagementPage`, `JobPositionManagementPage`.
+  - **Gỡ mock & bảo mật/vệ sinh UI:** Gỡ `initialFallbackLogs` trong `AuditLogsPage.tsx`, thêm inline `<Alert type="error" />` có nút Thử lại và `<EmptyState />`; thêm `"noopener,noreferrer"` cho toàn bộ 4 chỗ `window.open(..., "_blank")` (`MainLayout`, `RecruiterProfilePage`, `TalentPoolDetailPage`, `TalentPoolPage`); giới hạn phím tắt `Ctrl+K` chỉ chạy trên `/admin/*`; cập nhật 4 link tổ chức cũ trong `GlobalSearchPalette.tsx` sang `/admin/organization?tab=...`; thay câu placeholder lập trình viên ở `AuthLayout.tsx:260`; thêm `dayjs` và xóa `@ant-design/plots` khỏi `package.json`.
+- Lệnh kiểm thử và kết quả thực tế:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)**, 447 warning legacy (7,71s).
+  - `npm.cmd run build` (`tsc -b && vite build`): **Đạt — 0 lỗi** (13,55s; xác nhận chỉ còn 1 chunk `recruitmentService`).
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push; VPS đang tắt.
+- Bước tiếp theo: Hoàn thiện **Giai đoạn 6 (Python AI logic fixes: `partition_red_flags` cho preview, trả `skill_mining_context`, sửa khớp token kỹ năng `Java`/`JavaScript`, batch `embed_content`, bỏ `spacy`/`pandas`/script chết + sửa rollback `deploy/vps/deploy.sh`)**.
+
+### 2026-12-02 13:50 +07:00 — REFACTOR-BACKEND-COMPLETE — Hoàn tất toàn bộ refactor Backend (partial class 5 God Service, upload validation, privacy TalentPool)
+
+- Trạng thái: `ĐÃ XONG` cục bộ toàn bộ phạm vi Backend theo `REFACTOR_PLAN.md` (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Khép sạch các hạng mục bảo mật/logic còn lại của Backend và tách 5 service >1.300 dòng bằng `partial class` mà không đổi API URL, không đổi DB schema và không đổi DI.
+- Quyết định kỹ thuật quan trọng:
+  - **Validate upload (extension + magic-byte):** Tạo `Utilities/FileValidationHelper.cs` và áp dụng cho `ProfileService.UploadAvatarAsync` (PNG/JPG/WEBP <= 5MB) và `ChatbotController.Chat` (PDF/DOCX/PNG/JPG/WEBP <= 10MB, bỏ trả `ex.Message` thô).
+  - **Quyền riêng tư TalentPool (`TalentPoolService`):** Không đưa `FullName` và địa chỉ đầy đủ vào chuỗi tìm kiếm khi `ContactAllowed == false`; bổ sung `MaskBuilderContactJson` ẩn các trường liên hệ (`email`, `phone`, `address`, `fullName`, `website`, `linkedin`, `github`) trong `BuilderContentJson` khi ứng viên tắt quyền liên hệ.
+  - **Logic trạng thái, đăng lại tin & truy vấn:** Gọi `ApplicationStatuses.CanTransition` trong `ApplicationService.UpdateApplicationStatusAsync`; backfill `sourceJob.CampaignGroupID` trong `JobService.RepostJobAsync`; clamp `limit` (`Math.Clamp(limit, 1, 50)`) trong `GetTrendingJobsAsync` và `GetRelatedJobsAsync`; thêm `AsNoTracking().Take(500)` trong `AuditLogService.GetAllLogsAsync`.
+  - **Tách `partial class` cho 5 God Service (giữ nguyên DI & Controller):**
+    - `Jobs/JobService.{cs, Admin.cs, Public.cs}` (741 / 391 / 530 dòng)
+    - `Applications/ApplicationService.{cs, Recruiter.cs}` (954 / 635 dòng)
+    - `Dashboard/DashboardService.{cs, Recruiter.cs, Helpers.cs}` (636 / 365 / 646 dòng)
+    - `TalentPool/TalentPoolService.{cs, Search.cs, Helpers.cs}` (742 / 380 / 385 dòng)
+    - `Comparison/CandidateComparisonService.{cs, Parsing.cs}` (426 / 936 dòng)
+- File đã thêm: `Utilities/FileValidationHelper.cs`, `Services/Recruiter/Jobs/JobService.{Admin,Public}.cs`, `Services/Recruiter/Applications/ApplicationService.Recruiter.cs`, `Services/Admin/Dashboard/DashboardService.{Recruiter,Helpers}.cs`, `Services/Recruiter/TalentPool/TalentPoolService.{Search,Helpers}.cs`, `Services/Recruiter/Comparison/CandidateComparisonService.Parsing.cs`.
+- Lệnh kiểm thử và kết quả thực tế:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj --no-incremental -v minimal`: **Đạt — 0 Error(s)**, 449 warning legacy (7,66s).
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push; VPS đang tắt.
+- Bước tiếp theo: Triển khai **Refactor Frontend gọn theo 5 Role** (xóa 7 trang chết, bỏ barrel/service trùng lặp, gỡ mock `AuditLogsPage`, vệ sinh package & security).
+
+### 2026-12-02 13:40 +07:00 — REFACTOR-BACKEND-LEAN — Tinh gọn Backend: bỏ 23 Header Interface, tách Program.cs, phân thư mục theo Role & sửa lỗi logic
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho phần tinh gọn kiến trúc Backend (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Giảm phình thư mục/file thừa trên ASP.NET Core 8 mà không đổi API URL, không đổi DB schema và không đổi nghiệp vụ; giữ lại đúng 5 Boundary Interface ở ranh giới hạ tầng/dịch vụ ngoài.
+- Quyết định kỹ thuật quan trọng:
+  - **Loại bỏ 23 Header Interface 1–1 & facade `RecruitmentService`:** `Interfaces/` giảm từ 26 xuống còn 3 file (`IAiService`, `IEmailSenderService`, `IFileService`), cộng thêm `IAiEvaluationQueue` và `IMetadataChangeNotifier`. `RecruitmentController` inject trực tiếp `ApplicationService` và `InterviewService`.
+  - **Xóa file/seeder rác đã xác minh:** Xóa `WeatherForecast.cs`, `Models/Level.cs`, `Models/PositionLevel.cs`, `Services/TestJobPostingSeeder.cs`, `Services/BranchCatalogSeeder.cs`, method chết `SyncSkillsToAiAsync`. Giữ lại `Models/Job.cs` vì kiểm chứng `dotnet build` cho thấy còn 3 tham chiếu kiểu (`CandidateProfile.cs`, `JobReviewDto.cs`, `JobPosition.cs`); giữ `JobLevelCatalogSeeder.cs` tại `Data/Seeders/`.
+  - **Tách `Program.cs` theo chuẩn Context7 ASP.NET Core DI:** Gom toàn bộ đăng ký DI/Auth/HttpClient vào `Extensions/ServiceCollectionExtensions.cs`; `Program.cs` rút gọn từ 324 xuống 68 dòng và chỉ tải tài khoản legacy chưa băm (`!PasswordHash.StartsWith("AQAAAA")`) lúc khởi động.
+  - **Phân thư mục theo Role (giữ nguyên namespace & route URL):** `Controllers/{Auth, Candidate, Recruiter, Admin, Shared}` (0 file rải ở gốc `Controllers/`) và `Services/{Core, Candidate, Recruiter/{Jobs, Applications, TalentPool, Comparison}, Admin/{Dashboard, Catalog}, Ai/Mining}` (0 file rải ở gốc `Services/`).
+  - **Sửa lỗi logic & hiệu năng EF Core 8:** Viết lại `InterviewService.GetHrInterviewSchedulesAsync` bằng 1 truy vấn projection `AsNoTracking()` (sửa 2N+1 và hiển thị đúng `aiScore`, `classification`, `recipientEmail`, lọc bỏ hồ sơ đã từ chối/rút); xóa `InterviewSchedule` trong `ApplicationService.RejectApplicationAsync`; thêm bảng chuyển trạng thái `ApplicationStatuses.CanTransition`; đổi tăng `ViewCount` ở `JobService.GetPublishedJobByIdAsync` sang `ExecuteUpdateAsync` nguyên tử (EF Core 8).
+- File đã thêm: `RecruitmentBackend/RecruitmentBackend/Extensions/ServiceCollectionExtensions.cs`.
+- File đã xóa: 23 file `Interfaces/I*Service.cs`, `Services/RecruitmentService.cs`, `Services/TestJobPostingSeeder.cs`, `Services/BranchCatalogSeeder.cs`, `WeatherForecast.cs`, `Models/Level.cs`, `Models/PositionLevel.cs`.
+- Lệnh kiểm thử và kết quả thực tế:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)**, 448 warning legacy (giảm 4 warning so với 452 trước đó).
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push; VPS đang tắt.
+- Bước tiếp theo: Tách `partial class` cho 5 God Service (`JobService`, `DashboardService`, `ApplicationService`, `TalentPoolService`, `CandidateComparisonService`) hoặc chuyển sang **Giai đoạn 3–5 Frontend theo Role** (`public`/`candidate`, `recruiter`, `admin`).
+
+### 2026-12-02 13:28 +07:00 — REFACTOR-STAGE-2 — Hoàn tất Giai đoạn 2: Ổn định nền tảng Core (Queue, ExceptionHandler, SignalR Manager, Cache)
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho Giai đoạn 2 theo `REFACTOR_PLAN.md` (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Ổn định tầng Core dùng chung cho cả 3 role trên Backend, Python AI và Frontend; không đổi API URL, không đổi DB schema, không đổi nghiệp vụ.
+- Quyết định kỹ thuật quan trọng:
+  - **Backend Core:** Thêm `GlobalExceptionHandler` (`IExceptionHandler` + `UseExceptionHandler()` + `AddProblemDetails()`), tránh rò rỉ exception thô; chuyển toàn bộ `new HttpClient()` tại `ApplicationService`, `CandidateCvsController`, `ProfileService` sang `IHttpClientFactory` (`"FileDownload"`); triển khai `AiEvaluationQueue` (bounded `Channel<AiEvaluationWorkItem>` giới hạn 100 tác vụ, timeout enqueue 5 giây để không treo request hay drop âm thầm) và `AiEvaluationWorker` (`BackgroundService`, giới hạn đồng thời `SemaphoreSlim(3)` và tự phục hồi tối đa 30 hồ sơ chưa có `AIEvaluation` trong 24 giờ gần nhất khi khởi động) thay thế toàn bộ `Task.Run` fire-and-forget.
+  - **Python Core:** Tạo `Python/core/cache.py` (`BoundedTTLCache` có `threading.RLock`, LRU, `max_size=200`, `ttl_seconds=1800`) thay dict thường ở `cv_analysis_service.py` và chặn cache kết quả khi `deep_analysis_status != "success"` hoặc `is_fallback=True`; đổi các endpoint blocking sang `def`/`run_in_threadpool` tại `analysis_controller.py`, `chat_controller.py`, `search_controller.py`, `skills_controller.py` (+ kiểm tra `_validate_upload_shape` ở `/analyze-cv-preview` và `/chat`, sửa lộ `str(exception)` ở `/generate-email`); sửa `utils/rate_limiter.py` dùng `threading.Lock`, dọn mục cũ và miễn cooldown IP cho traffic nội bộ từ Backend; giới hạn `MAX_PDF_OCR_PAGES=10` và `MAX_PDF_VISION_PAGES=5` ở `doc_parser_service.py`.
+  - **Frontend Core:** Thêm `src/core/utils/safeJson.ts`, `src/components/common/ErrorBoundary.tsx` (bọc `<Routes>` trong `App.tsx`) và `src/core/realtime/signalrManager.ts` (ref-count, tối đa 1 kết nối/hub, tự `onreconnected` re-join group); sửa `authService.ts` dùng `safeGetLocalStorageJson`, không lưu trùng `token` trong `user` và bỏ side-effect `window.location.href` trong `getToken()`; chuyển toàn bộ 4 nơi mở SignalR đang chạy (`MainLayout`, `PublicLayout`, `useApplicationStatus`, `CandidateProfilePage`) sang `subscribeToHub`.
+- File đã thêm: `RecruitmentBackend/RecruitmentBackend/Filters/GlobalExceptionHandler.cs`, `RecruitmentBackend/RecruitmentBackend/Background/IAiEvaluationQueue.cs`, `RecruitmentBackend/RecruitmentBackend/Background/AiEvaluationQueue.cs`, `RecruitmentBackend/RecruitmentBackend/Background/AiEvaluationWorker.cs`, `Python/core/cache.py`, `ai-recruitment-frontend/src/core/utils/safeJson.ts`, `ai-recruitment-frontend/src/components/common/ErrorBoundary.tsx`, `ai-recruitment-frontend/src/core/realtime/signalrManager.ts`.
+- File đã sửa: `RecruitmentBackend/RecruitmentBackend/Program.cs`, `RecruitmentBackend/RecruitmentBackend/Services/ApplicationService.cs`, `RecruitmentBackend/RecruitmentBackend/Controllers/CandidateCvsController.cs`, `RecruitmentBackend/RecruitmentBackend/Services/ProfileService.cs`, `Python/services/cv_analysis_service.py`, `Python/utils/rate_limiter.py`, `Python/controllers/analysis_controller.py`, `Python/controllers/chat_controller.py`, `Python/controllers/search_controller.py`, `Python/controllers/skills_controller.py`, `Python/services/doc_parser_service.py`, `ai-recruitment-frontend/src/features/auth/services/authService.ts`, `ai-recruitment-frontend/src/App.tsx`, `ai-recruitment-frontend/src/layouts/MainLayout.tsx`, `ai-recruitment-frontend/src/layouts/PublicLayout.tsx`, `ai-recruitment-frontend/src/features/candidate-portal/pages/ApplicationStatusPage/hooks/useApplicationStatus.tsx`, `ai-recruitment-frontend/src/features/candidate-portal/pages/CandidateProfilePage/CandidateProfilePage.tsx`.
+- Lệnh kiểm thử và kết quả thực tế:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj -v minimal`: **Đạt — 0 Error(s)**, 452 warning legacy.
+  - `npm.cmd run build` (`tsc -b && vite build`): **Đạt — 0 lỗi** (13,79s).
+  - `git grep -n "HubConnectionBuilder" ai-recruitment-frontend/src/`: xác nhận 0 điểm khởi tạo SignalR trùng lặp còn lại trong code đang chạy (chỉ còn `AppHeader.tsx` chết sẽ xóa ở GĐ 5 và `signalrManager.ts`).
+  - `git diff --check`: **Đạt — 0 lỗi**.
+  - Python `unittest`: vẫn cần chạy khi môi trường có Python 3.10/Docker.
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push; VPS đang tắt.
+- Bước tiếp theo: Chuyển sang **Giai đoạn 3 (Refactor Role Khách & Ứng viên: `public` & `candidate`)**.
+
+### 2026-12-02 13:07 +07:00 — REFACTOR-STAGE-1 — Hoàn tất Giai đoạn 1: Khóa bảo mật P0, vá lỗi crash & lập REFACTOR_PLAN.md
+
+- Trạng thái: `ĐÃ XONG` cục bộ cho Giai đoạn 1 theo `REFACTOR_PLAN.md` (chưa commit/push Git, VPS đang tắt).
+- Mục tiêu và phạm vi: Lập bản kế hoạch refactor theo Role đã xác minh bằng chứng (`REFACTOR_PLAN.md`) và triển khai trọn vẹn Giai đoạn 1 (khóa 7 lỗi Critical + 4 lỗi High bảo mật/dữ liệu liên quan trực tiếp), không đổi schema SQL, không đổi API URL hiện có, không nâng major framework/AntD.
+- Quyết định kỹ thuật quan trọng:
+  - **Python AI (`CRIT-01`, `CRIT-02`, `CRIT-05`):** Bổ sung `import nlp_processor` và chạy `extract_information` + `extract_experience_timeline` qua `run_in_threadpool` tại `POST /extract-cv`; thêm middleware xác thực `X-Internal-Api-Key` (`hmac.compare_digest`), tắt `/docs`/`/redoc`/`/openapi.json` khi `DISABLE_API_DOCS=true` hoặc `ENV=production`; khóa `mining_model_store.py` bằng `threading.RLock` + `tempfile.NamedTemporaryFile` + `os.replace`, gỡ `write_metadata` phá schema v2 và trả trực tiếp `(results, metadata)` từ `apriori_service`/`huim_service` để tránh race condition biến toàn cục.
+  - **Backend (`CRIT-02`, `CRIT-03`, `CRIT-04`, `HIGH-01`, `HIGH-02`, `HIGH-03`, `HIGH-04`):** Bổ sung Resource-Based Authorization theo từng loại tài nguyên (`ApplicationAccessHandler`, `JobAccessHandler`); vá IDOR trong `AIEvaluationHub.JoinApplicationGroup` + thêm `JoinStaffUpdates()`, vá IDOR trong `InterviewService.GetInterviewScheduleAsync` và `CandidateEmailsController` (kiểm tra `JobAccess` trước khi gửi và lọc `GetHrEmailLogs` theo job thuộc quyền HR); thay toàn bộ SignalR `Clients.All` bằng group có phân quyền (`role:admin`, `recruiter:{id}`, `branch:{id}`); cứng hóa OTP trong `AuthController` (`RandomNumberGenerator`, giới hạn 5 lần thử sai, xóa log in OTP, kiểm tra mật khẩu >= 8 ký tự, tránh dò email); thêm `CvPreviewController` (`[Route("api/cv-preview")]`, `[Authorize]`) proxy 4 endpoint preview sang Python kèm `X-Internal-Api-Key`; gỡ `UseStaticFiles` công khai cho `/Uploads`.
+  - **Frontend (`CRIT-06`, `CRIT-07`, `HIGH-15`, `CRIT-02`):** Thêm `src/core/auth/ProtectedRoute.tsx` và `redirectGuard.ts` bọc toàn bộ route `/admin/*`, `/recruiter/*` và các route yêu cầu đăng nhập của Ứng viên; chống Open Redirect/chéo vai trò ở `LoginPage.tsx`; sửa `axiosClient.ts` không reload vòng lặp ở trang auth và xóa `tokenExpiry`; thêm `skipAuthRedirect: true` và `onreconnected` ở `PublicLayout.tsx`, gọi `JoinStaffUpdates` ở `MainLayout.tsx`; chuyển toàn bộ lời gọi CV Preview trong `CvAnalysisResultPage.tsx` và `PdfExportUtils.tsx` sang `/api/cv-preview/*`.
+  - **Deploy (`CRIT-02`, `HIGH-03`):** Khóa `location /ai-api/` và `location /Uploads/` trả `404` trong `nginx.conf`, thêm `proxy_buffering off` + `proxy_read_timeout 3600s` cho `/hubs/`; truyền `AI_INTERNAL_API_KEY` và `DISABLE_API_DOCS=true` trong `docker-compose.yml` và `.env.example` (không chứa secret thật).
+- File đã thêm: `REFACTOR_PLAN.md`, `Python/tests/test_stage1_security_and_store.py`, `RecruitmentBackend/RecruitmentBackend/Authorization/ApplicationAccessHandler.cs`, `RecruitmentBackend/RecruitmentBackend/Authorization/JobAccessHandler.cs`, `RecruitmentBackend/RecruitmentBackend/Controllers/CvPreviewController.cs`, `ai-recruitment-frontend/src/core/auth/ProtectedRoute.tsx`, `ai-recruitment-frontend/src/core/auth/redirectGuard.ts`.
+- File đã sửa: `Python/controllers/analysis_controller.py`, `Python/controllers/skills_controller.py`, `Python/main.py`, `Python/services/apriori_service.py`, `Python/services/huim_service.py`, `Python/services/mining_model_store.py`, `RecruitmentBackend/RecruitmentBackend/Controllers/AuthController.cs`, `RecruitmentBackend/RecruitmentBackend/Controllers/CandidateEmailsController.cs`, `RecruitmentBackend/RecruitmentBackend/Hubs/AIEvaluationHub.cs`, `RecruitmentBackend/RecruitmentBackend/Program.cs`, `RecruitmentBackend/RecruitmentBackend/Services/AiEvaluationService.cs`, `RecruitmentBackend/RecruitmentBackend/Services/ApplicationService.cs`, `RecruitmentBackend/RecruitmentBackend/Services/InterviewService.cs`, `ai-recruitment-frontend/nginx.conf`, `ai-recruitment-frontend/src/App.tsx`, `ai-recruitment-frontend/src/features/auth/pages/LoginPage.tsx`, `ai-recruitment-frontend/src/features/candidate-portal/pages/CvAnalysisResultPage/CvAnalysisResultPage.tsx`, `ai-recruitment-frontend/src/features/candidate-portal/pages/CvAnalysisResultPage/components/PdfExportUtils.tsx`, `ai-recruitment-frontend/src/layouts/MainLayout.tsx`, `ai-recruitment-frontend/src/layouts/PublicLayout.tsx`, `ai-recruitment-frontend/src/services/axiosClient.ts`, `docker-compose.yml`, `.env.example`.
+- API, database/migration, cấu hình bị ảnh hưởng: Không đổi schema SQL, không tạo migration mới; thêm 4 endpoint proxy `/api/cv-preview/{analyze,star,language,interview}` trên Backend; thêm biến cấu hình tùy chọn `AI_INTERNAL_API_KEY` (mặc định tắt ở local dev nếu chưa set để tránh gián đoạn dev cục bộ).
+- Lệnh kiểm thử và kết quả thực tế:
+  - `dotnet build .\RecruitmentBackend\RecruitmentBackend\RecruitmentBackend.csproj --no-incremental -v minimal`: **Đạt — 0 Error(s)**, 452 warning legacy (không phát sinh warning mới).
+  - `npm.cmd run build` (`tsc -b && vite build` trong `ai-recruitment-frontend`): **Đạt — 0 lỗi TypeScript/Vite** (21,68s; giữ nguyên warning chunk lớn/SignalR có sẵn).
+  - `git diff --check`: **Đạt — 0 lỗi whitespace/conflict**.
+  - Python `unittest` (`tests.test_stage1_security_and_store`): **Chưa chạy được cục bộ** vì máy hiện tại chưa cài `python`/venv trong PATH (`Python\venv` chưa tồn tại ở bản clone này); cần chạy lại khi kích hoạt Python 3.10 hoặc trong Docker container `ai-service`.
+- Trạng thái Git/commit và VPS: Nhánh `feature/Check-Code`, chưa commit/push theo yêu cầu; VPS đang tắt.
+- Hạn chế và bước tiếp theo: Chạy `python -m unittest tests.test_stage1_security_and_store` khi có Python 3.10; sau khi bạn xác nhận kết quả Giai đoạn 1 sẽ chuyển sang **Giai đoạn 2 (Core: `signalrManager`, `IExceptionHandler`, `AiEvaluationQueue` + `BackgroundService`, Python `BoundedTTLCache` & non-blocking `def`)**.
 
 ### 2026-08-25 01:47 +07:00 — VPS-9ROUTER-README-CLOSE — Nghiệm thu router và tạo trang giới thiệu dự án
 

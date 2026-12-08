@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RecruitmentBackend.Models;
 
@@ -7,8 +8,11 @@ public class CvBuilderDocument
     [Key]
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
-    [Required]
+    [Required, MaxLength(450)]
     public string CandidateID { get; set; } = string.Empty;
+
+    [ForeignKey(nameof(CandidateID))]
+    public virtual Candidate? Candidate { get; set; }
 
     [Required, MaxLength(150)]
     public string Name { get; set; } = "CV chưa đặt tên";

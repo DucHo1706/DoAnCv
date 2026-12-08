@@ -24,7 +24,7 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import PageContainer from "../../../../components/common/PageContainer";
-import { recruitmentService } from "../../../../services/recruitmentService";
+import { recruitmentService } from "../../services/recruitmentService";
 import dayjs from "dayjs";
 import { useResponsive } from "../../../../hooks/useResponsive";
 

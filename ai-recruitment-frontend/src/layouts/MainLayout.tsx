@@ -2,9 +2,9 @@ import { useEffect, useState, useMemo } from "react";
 import { Layout, Button, Breadcrumb, Typography, Tag, Space, message, notification as antdNotification } from "antd";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { MenuOutlined, SearchOutlined } from "@ant-design/icons";
-import { authService } from "../services/authService";
-import { jobService } from "../features/jobs/services/jobService";
-import axiosClient from "../services/axiosClient";
+import { authService } from "../features/auth/services/authService";
+import { jobService } from "../features/recruiter/services/jobService";
+import axiosClient from "../core/api/axiosClient";
 import GlobalSearchPalette from "../components/common/GlobalSearchPalette";
 import { appTheme } from "../constants/theme";
 import { SideNav } from "./components/SideNav";
@@ -15,6 +15,7 @@ import {
   REALTIME_RESOURCE_EVENT,
   type RealtimeResourceEventDetail,
 } from "../hooks/useRealtimeRefresh";
+import { subscribeToHub } from "../core/realtime/signalrManager";
 
 const { Header, Content } = Layout;
 const { Text } = Typography;
@@ -110,7 +111,7 @@ export default function MainLayout() {
           if (url.origin === window.location.origin) {
             navigate(url.pathname + url.search);
           } else {
-            window.open(targetUrl, "_blank");
+            window.open(targetUrl, "_blank", "noopener,noreferrer");
           }
         } catch {
           navigate(targetUrl);
@@ -125,32 +126,15 @@ export default function MainLayout() {
     void fetchNotifications(true);
     const interval = window.setInterval(() => void fetchNotifications(false), 30000);
 
-    let notificationConnection: any = null;
-    let applicationConnection: any = null;
-    let cancelled = false;
-
     const user = authService.getCurrentUser();
     const accountId = user?.accountId || user?.accountID || user?.id;
+    let unsubNotifications: (() => void) | undefined;
+    let unsubApplications: (() => void) | undefined;
 
     if (accountId) {
-      (async () => {
-        try {
-          const signalR = await import("@microsoft/signalr");
-          if (cancelled) return;
-
-          const apiUrl = import.meta.env.VITE_API_URL || "/api";
-          const baseUrl = apiUrl.replace(/\/api\/?$/, "");
-          const hubUrl = `${baseUrl}/hubs/notifications`;
-
-          notificationConnection = new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl, {
-              accessTokenFactory: () => localStorage.getItem("token") || ""
-            })
-            .withAutomaticReconnect()
-            .configureLogging(signalR.LogLevel.Warning)
-            .build();
-
-          notificationConnection.on("ReceiveNotification", (newNotif: any) => {
+      unsubNotifications = subscribeToHub("/hubs/notifications", {
+        handlers: {
+          ReceiveNotification: (newNotif: any) => {
             window.dispatchEvent(new CustomEvent("recruitment:dashboard-refresh", { detail: newNotif }));
             const formattedNotif = {
               id: newNotif.id || newNotif.NotificationID,
@@ -181,49 +165,45 @@ export default function MainLayout() {
                 boxShadow: "0 10px 15px -3px rgba(15, 23, 42, 0.1)",
               },
             });
-          });
-
-          notificationConnection.on("MetadataChanged", (detail: RealtimeResourceEventDetail) => {
+          },
+          MetadataChanged: (detail: RealtimeResourceEventDetail) => {
             window.dispatchEvent(new CustomEvent(REALTIME_RESOURCE_EVENT, { detail }));
-          });
+          },
+        },
+        onConnected: async (conn) => {
+          await conn.invoke("JoinGroup", accountId);
+        },
+        onReconnected: async (conn) => {
+          await conn.invoke("JoinGroup", accountId);
+          void fetchNotifications(false);
+        },
+      });
 
-          notificationConnection.onreconnected(() => {
-            void notificationConnection.invoke("JoinGroup", accountId);
-            void fetchNotifications(false);
-          });
+      const dispatchApplicationChange = (detail: RealtimeResourceEventDetail) => {
+        const eventDetail = { ...detail, resource: "applications" };
+        window.dispatchEvent(new CustomEvent(REALTIME_RESOURCE_EVENT, { detail: eventDetail }));
+        window.dispatchEvent(new CustomEvent("recruitment:dashboard-refresh", { detail: eventDetail }));
+      };
 
-          await notificationConnection.start();
-          await notificationConnection.invoke("JoinGroup", accountId);
-
-          applicationConnection = new signalR.HubConnectionBuilder()
-            .withUrl(`${baseUrl}/hubs/ai-evaluation`, {
-              accessTokenFactory: () => localStorage.getItem("token") || ""
-            })
-            .withAutomaticReconnect()
-            .configureLogging(signalR.LogLevel.Warning)
-            .build();
-
-          const dispatchApplicationChange = (detail: RealtimeResourceEventDetail) => {
-            const eventDetail = { ...detail, resource: "applications" };
-            window.dispatchEvent(new CustomEvent(REALTIME_RESOURCE_EVENT, { detail: eventDetail }));
-            window.dispatchEvent(new CustomEvent("recruitment:dashboard-refresh", { detail: eventDetail }));
-          };
-
-          applicationConnection.on("ApplicationCreated", dispatchApplicationChange);
-          applicationConnection.on("ApplicationStatusChanged", dispatchApplicationChange);
-          applicationConnection.on("ApplicationAnalysisChanged", dispatchApplicationChange);
-          await applicationConnection.start();
-        } catch (err) {
-          console.error("Lỗi kết nối SignalR (MainLayout):", err);
-        }
-      })();
+      unsubApplications = subscribeToHub("/hubs/ai-evaluation", {
+        handlers: {
+          ApplicationCreated: dispatchApplicationChange,
+          ApplicationStatusChanged: dispatchApplicationChange,
+          ApplicationAnalysisChanged: dispatchApplicationChange,
+        },
+        onConnected: async (conn) => {
+          await conn.invoke("JoinStaffUpdates");
+        },
+        onReconnected: async (conn) => {
+          await conn.invoke("JoinStaffUpdates");
+        },
+      });
     }
 
     return () => {
-      cancelled = true;
       window.clearInterval(interval);
-      notificationConnection?.stop();
-      applicationConnection?.stop();
+      unsubNotifications?.();
+      unsubApplications?.();
     };
   }, []);
 
@@ -261,8 +241,9 @@ export default function MainLayout() {
     return () => window.removeEventListener(REALTIME_RESOURCE_EVENT, handleResourceChanged);
   }, [isAdminRoute]);
 
-  // Global Ctrl+K shortcut
+  // Global Ctrl+K shortcut (chỉ bật ở trang Admin)
   useEffect(() => {
+    if (!isAdminRoute) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -271,7 +252,7 @@ export default function MainLayout() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [isAdminRoute]);
 
   const currentBreadcrumb = useMemo(() => {
     const matched = BREADCRUMB_MAP[location.pathname];
@@ -303,7 +284,8 @@ export default function MainLayout() {
     }
     @media (max-width: 768px) {
       .main-content-responsive {
-        margin: 12px 16px !important;
+        margin: 16px auto !important;
+        padding: 0 16px !important;
       }
     }
     @media (max-width: 640px) {
@@ -342,18 +324,23 @@ export default function MainLayout() {
         onMobileMenuClose={() => setMobileMenuOpen(false)}
       />
 
-      <Layout style={{ backgroundColor: appTheme.colors.background }}>
+      <Layout style={{ backgroundColor: appTheme.colors.background, minWidth: 0 }}>
         <Header
           className="main-header-responsive"
           style={{
-            background: "#FFFFFF",
+            position: "sticky",
+            top: 0,
+            zIndex: 15,
+            background: "rgba(255, 255, 255, 0.88)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
             padding: "0 24px",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            borderBottom: "1px solid #E2E8F0",
+            borderBottom: `1px solid ${appTheme.colors.border}`,
             height: appTheme.layout.headerHeight,
-            boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)",
+            lineHeight: "normal",
           }}
         >
           {/* Header Left */}
@@ -361,7 +348,7 @@ export default function MainLayout() {
             <Button
               className="mobile-menu-trigger"
               type="text"
-              icon={<MenuOutlined style={{ fontSize: 20, color: "#0F172A" }} />}
+              icon={<MenuOutlined style={{ fontSize: 18, color: appTheme.colors.textPrimary }} />}
               onClick={() => setMobileMenuOpen(true)}
               style={{ display: "none", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
             />
@@ -370,13 +357,13 @@ export default function MainLayout() {
               className="main-breadcrumb-group"
               items={[
                 { title: <Text type="secondary" style={{ fontSize: 13 }}>{currentBreadcrumb.group}</Text> },
-                { title: <Text strong style={{ fontSize: 14, color: "#0F172A" }}>{currentBreadcrumb.label}</Text> },
+                { title: <Text strong style={{ fontSize: 13.5, color: appTheme.colors.textPrimary }}>{currentBreadcrumb.label}</Text> },
               ]}
             />
           </div>
 
           {/* Header Right */}
-          <div className="main-header-actions" style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
+          <div className="main-header-actions" style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
             {isAdminRoute && (
               <Button
                 className="admin-header-search"
@@ -385,32 +372,35 @@ export default function MainLayout() {
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: 12,
-                  height: 36,
-                  borderRadius: 8,
-                  color: "#64748B",
-                  borderColor: "#E2E8F0",
-                  background: "#F8FAFC",
-                  padding: "0 12px",
+                  gap: 14,
+                  height: 34,
+                  borderRadius: appTheme.radius.sm,
+                  color: appTheme.colors.textSecondary,
+                  borderColor: appTheme.colors.border,
+                  background: appTheme.colors.surfaceMuted,
+                  padding: "0 10px",
                   fontSize: 13,
                   cursor: "pointer",
+                  boxShadow: "none",
                 }}
               >
                 <Space size={6} align="center" style={{ lineHeight: 1 }}>
-                  <SearchOutlined style={{ color: "#94A3B8", fontSize: 14 }} />
-                  <span className="admin-search-label" style={{ fontSize: 13, color: "#64748B" }}>Tìm kiếm...</span>
+                  <SearchOutlined style={{ color: appTheme.colors.textMuted, fontSize: 13 }} />
+                  <span className="admin-search-label" style={{ fontSize: 13, color: appTheme.colors.textSecondary }}>Tìm kiếm nhanh...</span>
                 </Space>
                 <Tag
                   className="admin-search-kbd"
-                  bordered={false}
+                  variant="filled"
                   style={{
                     margin: 0,
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: "2px 6px",
-                    borderRadius: 8,
-                    background: "#E2E8F0",
-                    color: "#475569",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    padding: "1px 6px",
+                    borderRadius: appTheme.radius.sm,
+                    background: appTheme.colors.surface,
+                    border: `1px solid ${appTheme.colors.border}`,
+                    color: appTheme.colors.textSecondary,
+                    lineHeight: "18px",
                   }}
                 >
                   Ctrl K
@@ -430,7 +420,17 @@ export default function MainLayout() {
           </div>
         </Header>
 
-        <Content className="main-content-responsive" style={{ margin: "24px 32px", background: "transparent", minHeight: 280 }}>
+        <Content
+          className="main-content-responsive"
+          style={{
+            margin: "24px auto",
+            padding: "0 24px",
+            width: "100%",
+            maxWidth: appTheme.layout.contentMaxWidth,
+            background: "transparent",
+            minHeight: 280,
+          }}
+        >
           <Outlet />
         </Content>
 

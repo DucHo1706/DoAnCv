@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace RecruitmentBackend.Models
 {
@@ -7,10 +8,21 @@ namespace RecruitmentBackend.Models
     {
         [Key]
         public string TalentPoolCandidateID { get; set; } = Guid.NewGuid().ToString();
+
+        [MaxLength(450)]
         public string? RecruiterID { get; set; }
-        [Required]
+        [ForeignKey(nameof(RecruiterID))]
+        public virtual Recruiter? Recruiter { get; set; }
+
+        [Required, MaxLength(450)]
         public string CandidateID { get; set; }
-        public string LatestCVID { get; set; }
+        [ForeignKey(nameof(CandidateID))]
+        public virtual Candidate? Candidate { get; set; }
+
+        [MaxLength(450)]
+        public string? LatestCVID { get; set; }
+        [ForeignKey(nameof(LatestCVID))]
+        public virtual CandidateCV? LatestCV { get; set; }
         public string FullName { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
