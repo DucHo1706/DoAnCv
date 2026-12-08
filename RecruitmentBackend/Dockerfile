@@ -21,7 +21,8 @@ COPY --from=publish /app/publish .
 # Tạo thư mục lưu trữ CV tải lên
 RUN mkdir -p /app/Uploads
 
-# Mở các cổng HTTP của Backend
+# Mở cổng HTTP động (8080 mặc định cho Docker local, tự nhận biến PORT trên Render.com)
+ENV PORT=8080
 EXPOSE 8080
 
-ENTRYPOINT ["dotnet", "RecruitmentBackend.dll"]
+ENTRYPOINT ["sh", "-c", "ASPNETCORE_URLS=http://+:${PORT:-8080} exec dotnet RecruitmentBackend.dll"]
