@@ -57,7 +57,7 @@ namespace RecruitmentBackend.Services
             return (true, message, account.Status);
         }
 
-        public async Task<(bool Success, string Message)> CreateUserAsync(CreateUserRequest request)
+        public async Task<(bool Success, string Message)> CreateUserAsync(CreateUserRequest request, bool requireEmailVerification = false)
         {
             var normalizedEmail = (request.Email ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(normalizedEmail))
@@ -83,6 +83,7 @@ namespace RecruitmentBackend.Services
                 Email = normalizedEmail,
                 RoleID = roleEntity.RoleID,
                 Status = "Active",
+                IsEmailVerified = !requireEmailVerification,
                 CreatedAt = DateTime.Now,
                 UpdatedAt = DateTime.Now
             };

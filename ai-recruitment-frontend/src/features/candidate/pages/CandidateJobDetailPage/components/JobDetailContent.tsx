@@ -448,7 +448,7 @@ const JobDetailContent: React.FC<JobDetailContentProps> = ({
                 {relatedJobs.map((rJob: any) => (
                   <Link
                     key={rJob.id}
-                    to={`/jobs/${rJob.id}`}
+                    to={`/jobs/${rJob.slug || rJob.id}`}
                     onClick={() => window.scrollTo({ top: 0, behavior: "auto" })}
                     className="related-job-link"
                     style={{

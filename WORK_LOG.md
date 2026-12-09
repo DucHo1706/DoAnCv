@@ -12,6 +12,27 @@ File này là nhật ký nối tiếp, không chứa credential hoặc dữ li�
 
 ## Nhật ký thực hiện
 
+### 2026-12-09 02:15 +07:00 — SECURITY-JOB-SLUG-EMAIL-OTP-NEW-DEVICE-2FA — Ẩn UUID trên URL việc làm (SEO Slug), Xác minh Email OTP lần đầu & Bảo vệ Thiết bị mới (2FA) cho Admin/HR (Local)
+
+- Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git theo yêu cầu làm local trước).
+- Mục tiêu và phạm vi:
+  1. **Ẩn UUID thô trên URL việc làm (`/jobs/{slug}`):**
+     - Thêm cột `JobPosting.Slug` (unique filtered index) + `Utilities/SlugHelper.cs` (bỏ dấu tiếng Việt + mã ngắn 6 ký tự SHA-256), tự động backfill toàn bộ tin tuyển dụng cũ khi khởi động (`Program.cs`).
+     - `JobService.Public.cs`, `JobService.cs`, `ChatbotService.cs` trả về `slug` và hỗ trợ truy vấn linh hoạt cả `slug` lẫn `JobID` (tương thích ngược 100%).
+     - Cập nhật Frontend (`HomeFeaturedJobsSection.tsx`, `CandidateJobPage.tsx`, `JobDetailContent.tsx`, `CandidateDashboardPage.tsx`, `StandaloneCvUploadCard.tsx`) dùng `/jobs/${job.slug || job.id}`.
+  2. **Xác minh Email OTP 6 số khi đăng ký lần đầu (`IsEmailVerified`):**
+     - Thêm cột `IsEmailVerified` (default `true` cho tài khoản cũ trong migration, đặt `false` khi ứng viên tự đăng ký qua `POST /api/Users/register`), `EmailVerificationOtp`, `EmailVerificationOtpExpiry`.
+     - Thêm `POST /api/Auth/verify-email` và `POST /api/Auth/resend-verification-otp` (đều có `[EnableRateLimiting("AuthStrictPolicy")]`).
+  3. **Bảo vệ đăng nhập thiết bị mới (2FA Email OTP) cho Admin & Recruiter:**
+     - Tạo bảng `TrustedDevices` (`AccountID`, `DeviceTokenHash` SHA-256, `DeviceName`, `IpAddress`, `ExpiresAt` 30 ngày).
+     - Khi Admin/Recruiter đăng nhập từ trình duyệt/thiết bị mới chưa có `TrustedDeviceToken` hợp lệ → Backend **không cấp JWT**, gửi email cảnh báo kèm IP/Thiết bị/Mã OTP 6 số (hiệu lực 5 phút, tối đa 5 lần thử) và yêu cầu xác minh tại `POST /api/Auth/verify-device-otp` (có tùy chọn tin cậy thiết bị 30 ngày + ghi `AuditLog`).
+     - Cập nhật Frontend `authService.ts`, `LoginPage.tsx`, `RegisterPage.tsx` với giao diện nhập OTP 6 số & gửi lại mã.
+- Database/Migration: `Migrations/20261208190710_AddJobSlugAndSecurityVerification.cs` (đã áp dụng thành công khi khởi động Backend local; rollback bằng `dotnet ef database update <PreviousMigration>`).
+- Kiểm thử thực tế local:
+  - `dotnet build`: **0 Error(s)**.
+  - Backend local (`http://localhost:5286`): `GET /api/Jobs/published` → **200 OK** (10/10 job có `slug` chuẩn, VD: `chuyen-vien-digital-marketing-performance-ads-seo-432a5f`), `GET /api/Jobs/published/{slug}` → **200 OK**.
+  - Frontend (`npx tsc --noEmit` & `npm run build`): kiểm tra build sạch.
+
 ### 2026-12-08 21:21 +07:00 — LITELLM-GROQ-MODEL-SPEED-FIX — Sửa cấu hình model Groq trong LiteLLM, giảm thời gian chat từ 42–53 giây xuống ~2 giây
 
 - Trạng thái: `ĐÃ XONG` cục bộ (chưa commit/push Git, VPS chưa deploy).

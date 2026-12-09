@@ -618,7 +618,7 @@ function CandidateDashboardPage() {
                     justifyContent: "space-between"
                   }}
                   bodyStyle={{ padding: "18px", display: "flex", flexDirection: "column", height: "100%" }}
-                  onClick={() => navigate(`/jobs/${job.id}`)}
+                  onClick={() => navigate(`/jobs/${job.slug || job.id}`)}
                 >
                   <div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 10 }}>

@@ -6,6 +6,7 @@ namespace RecruitmentBackend.DTOs.Responses
     public class JobSummaryDto
     {
         public string Id { get; set; } = string.Empty;
+        public string Slug { get; set; } = string.Empty;
         public string Title { get; set; } = string.Empty;
         public string PositionName { get; set; } = string.Empty;
         public string CategoryName { get; set; } = string.Empty;

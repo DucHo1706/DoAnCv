@@ -9,6 +9,7 @@ namespace RecruitmentBackend.Data
 
         // 1. Module Account
         public DbSet<Account> Accounts { get; set; }
+        public DbSet<TrustedDevice> TrustedDevices { get; set; }
         public DbSet<Candidate> Candidates { get; set; }
         public DbSet<Recruiter> Recruiters { get; set; }
         public DbSet<RecruiterBranch> RecruiterBranches { get; set; }
@@ -63,6 +64,15 @@ namespace RecruitmentBackend.Data
                 .WithMany(r => r.Accounts)
                 .HasForeignKey(a => a.RoleID)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<TrustedDevice>()
+                .HasOne(td => td.Account)
+                .WithMany()
+                .HasForeignKey(td => td.AccountID)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<TrustedDevice>()
+                .HasIndex(td => new { td.AccountID, td.DeviceTokenHash })
+                .IsUnique();
 
             // Chặn xóa cứng Account kéo theo xóa hồ sơ Candidate/Recruiter (tránh Multiple Cascade Paths)
             modelBuilder.Entity<Candidate>()
@@ -178,6 +188,10 @@ namespace RecruitmentBackend.Data
             );
             modelBuilder.Entity<JobPosting>()
                 .HasIndex(j => j.CreatedAt);
+            modelBuilder.Entity<JobPosting>()
+                .HasIndex(j => j.Slug)
+                .IsUnique()
+                .HasFilter("[Slug] IS NOT NULL");
             modelBuilder.Entity<JobPosting>()
                 .Property(j => j.RecruiterID)
                 .HasMaxLength(450);

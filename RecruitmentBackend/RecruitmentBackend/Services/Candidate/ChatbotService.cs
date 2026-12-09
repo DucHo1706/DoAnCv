@@ -59,7 +59,7 @@ namespace RecruitmentBackend.Services
                                        orderby j.CreatedAt descending
                                        select new
                                        {
-                                           j.JobID,
+                                           JobID = !string.IsNullOrWhiteSpace(j.Slug) ? j.Slug : j.JobID,
                                            PositionName = !string.IsNullOrWhiteSpace(j.Title)
                                                ? j.Title
                                                : (p != null ? p.PositionName : "Vị trí đang tuyển"),

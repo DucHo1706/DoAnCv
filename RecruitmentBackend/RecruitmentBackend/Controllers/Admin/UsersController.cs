@@ -18,12 +18,18 @@ namespace RecruitmentBackend.Controllers
         private readonly UserService _userService;
         private readonly AuditLogService _auditLogService;
         private readonly AppDbContext _context;
+        private readonly AuthService _authService;
 
-        public UsersController(UserService userService, AuditLogService auditLogService, AppDbContext context)
+        public UsersController(
+            UserService userService,
+            AuditLogService auditLogService,
+            AppDbContext context,
+            AuthService authService)
         {
             _userService = userService;
             _auditLogService = auditLogService;
             _context = context;
+            _authService = authService;
         }
 
         // 1. API Lấy danh sách toàn bộ người dùng cho Admin
@@ -125,10 +131,29 @@ namespace RecruitmentBackend.Controllers
         public async Task<IActionResult> RegisterCandidate([FromBody] CreateUserRequest request)
         {
             request.Role = "Candidate"; // Bắt buộc là Candidate để tránh bị hack quyền Admin
-            var result = await _userService.CreateUserAsync(request);
+            var result = await _userService.CreateUserAsync(request, requireEmailVerification: true);
             if (!result.Success) return BadRequest(new { message = result.Message });
 
-            return Ok(new { message = "Đăng ký thành công!" });
+            try
+            {
+                var otpResult = await _authService.SendEmailVerificationOtpAsync(request.Email);
+                return Ok(new
+                {
+                    message = "Đăng ký thành công! Vui lòng nhập mã xác minh 6 số đã được gửi tới email của bạn.",
+                    requiresEmailVerification = true,
+                    email = request.Email.Trim(),
+                    maskedEmail = otpResult.MaskedEmail
+                });
+            }
+            catch (Exception)
+            {
+                return Ok(new
+                {
+                    message = "Đăng ký thành công! Tạm thời chưa gửi được email OTP, bạn có thể bấm gửi lại mã xác minh khi đăng nhập.",
+                    requiresEmailVerification = true,
+                    email = request.Email.Trim()
+                });
+            }
         }
     }
 

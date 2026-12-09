@@ -731,7 +731,7 @@ export default function CandidateJobPage() {
                               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
                                 <Title
                                   level={4}
-                                  onClick={() => navigate(`/jobs/${job.id || job.jobID}`)}
+                                  onClick={() => navigate(`/jobs/${job.slug || job.id || job.jobID}`)}
                                   style={{
                                     margin: 0,
                                     fontSize: 19,
@@ -849,13 +849,13 @@ export default function CandidateJobPage() {
                             <Space size={12}>
                               <Button
                                 type="primary"
-                                onClick={() => navigate(`/jobs/${job.id || job.jobID}`)}
+                                onClick={() => navigate(`/jobs/${job.slug || job.id || job.jobID}`)}
                                 style={{ borderRadius: 8, background: "#2563EB", fontWeight: 700, fontSize: 13, height: 36, padding: "0 22px" }}
                               >
                                 Ứng tuyển ngay
                               </Button>
                               <Button
-                                onClick={() => navigate(`/jobs/${job.id || job.jobID}`)}
+                                onClick={() => navigate(`/jobs/${job.slug || job.id || job.jobID}`)}
                                 style={{ borderRadius: 8, fontWeight: 600, fontSize: 13, height: 36, borderColor: "#CBD5E1", color: "#334155" }}
                               >
                                 Xem chi tiết

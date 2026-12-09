@@ -22,6 +22,10 @@
       "destination": "https://recruitmentbackend-v594.onrender.com/hubs/:path*"
     },
     {
+      "source": "/Uploads/:path*",
+      "destination": "https://recruitmentbackend-v594.onrender.com/Uploads/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

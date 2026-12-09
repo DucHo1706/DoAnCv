@@ -43,11 +43,116 @@ namespace RecruitmentBackend.Controllers
         {
             try
             {
-                var response = await _authService.LoginAsync(request);
-                
-                // GHI NHẬT KÝ BẢO MẬT ĐĂNG NHẬP
                 var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+                var userAgent = Request.Headers.UserAgent.ToString();
+                var response = await _authService.LoginAsync(request, ipAddress, userAgent);
+
+                if (response.RequiresEmailVerification)
+                {
+                    await _auditLogService.WriteLogAsync(request.Email ?? "User", "Yêu cầu xác minh email", "Tài khoản chưa xác minh email lần đầu", ipAddress);
+                    return Ok(response);
+                }
+
+                if (response.RequiresDeviceVerification)
+                {
+                    await _auditLogService.WriteLogAsync(request.Email ?? "User", "Cảnh báo thiết bị mới", $"Yêu cầu mã OTP thiết bị mới ({response.Role})", ipAddress);
+                    return Ok(response);
+                }
+
+                // GHI NHẬT KÝ BẢO MẬT ĐĂNG NHẬP
                 await _auditLogService.WriteLogAsync(request.Email ?? "User", "Đăng nhập hệ thống", "Xác thực tài khoản thành công", ipAddress);
+
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        public class VerifyEmailOtpRequest
+        {
+            public string Email { get; set; } = string.Empty;
+            public string Otp { get; set; } = string.Empty;
+        }
+
+        public class ResendEmailOtpRequest
+        {
+            public string Email { get; set; } = string.Empty;
+        }
+
+        public class VerifyDeviceOtpRequest
+        {
+            public string Email { get; set; } = string.Empty;
+            public string Otp { get; set; } = string.Empty;
+            public bool TrustDevice { get; set; } = true;
+            public string? DeviceName { get; set; }
+        }
+
+        [HttpPost("verify-email")]
+        [EnableRateLimiting("AuthStrictPolicy")]
+        public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailOtpRequest request)
+        {
+            if (request == null) return BadRequest(new { message = "Dữ liệu không hợp lệ." });
+            var result = await _authService.VerifyEmailOtpAsync(request.Email, request.Otp);
+            if (!result.Success)
+            {
+                return BadRequest(new { message = result.Message });
+            }
+
+            var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+            await _auditLogService.WriteLogAsync(request.Email, "Xác minh email", "Xác minh email thành công", ipAddress);
+            return Ok(new { message = result.Message });
+        }
+
+        [HttpPost("resend-verification-otp")]
+        [EnableRateLimiting("AuthStrictPolicy")]
+        public async Task<IActionResult> ResendVerificationOtp([FromBody] ResendEmailOtpRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Email))
+            {
+                return BadRequest(new { message = "Vui lòng nhập email." });
+            }
+
+            try
+            {
+                var result = await _authService.SendEmailVerificationOtpAsync(request.Email);
+                if (!result.Success)
+                {
+                    return BadRequest(new { message = result.Message });
+                }
+                return Ok(new { message = result.Message, maskedEmail = result.MaskedEmail });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(503, new { message = ex.Message });
+            }
+        }
+
+        [HttpPost("verify-device-otp")]
+        [EnableRateLimiting("AuthStrictPolicy")]
+        public async Task<IActionResult> VerifyDeviceOtp([FromBody] VerifyDeviceOtpRequest request)
+        {
+            if (request == null) return BadRequest(new { message = "Dữ liệu không hợp lệ." });
+            try
+            {
+                var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+                var deviceName = string.IsNullOrWhiteSpace(request.DeviceName)
+                    ? Request.Headers.UserAgent.ToString()
+                    : request.DeviceName;
+
+                var response = await _authService.VerifyDeviceLoginOtpAsync(
+                    request.Email,
+                    request.Otp,
+                    request.TrustDevice,
+                    deviceName,
+                    ipAddress);
+
+                await _auditLogService.WriteLogAsync(
+                    request.Email,
+                    "Xác minh thiết bị mới",
+                    $"Đăng nhập thành công sau xác minh OTP thiết bị mới (Tin cậy 30 ngày: {request.TrustDevice})",
+                    ipAddress);
 
                 return Ok(response);
             }

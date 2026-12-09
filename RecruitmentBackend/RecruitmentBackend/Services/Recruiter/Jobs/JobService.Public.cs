@@ -106,6 +106,7 @@ namespace RecruitmentBackend.Services
                     Dto = new JobSummaryDto
                     {
                         Id = x.j.JobID,
+                        Slug = !string.IsNullOrWhiteSpace(x.j.Slug) ? x.j.Slug : x.j.JobID,
                         Title = !string.IsNullOrWhiteSpace(x.j.Title) ? x.j.Title : (x.p != null ? x.p.PositionName : "Vị trí chưa cập nhật"),
                         PositionName = x.p != null ? x.p.PositionName : "Vị trí chưa cập nhật",
                         CategoryName = x.c != null ? x.c.Name : "Khác",
@@ -371,9 +372,10 @@ namespace RecruitmentBackend.Services
 
         public async Task<object?> GetPublishedJobByIdAsync(string jobId)
         {
+            string lookup = (jobId ?? string.Empty).Trim();
             DateTime today = JobLifecyclePolicy.TodayVietnam;
             await _context.JobPostings
-                .Where(j => j.JobID == jobId
+                .Where(j => (j.Slug == lookup || j.JobID == lookup)
                             && j.Status == "Published"
                             && (!j.StartDate.HasValue || j.StartDate.Value.Date <= today)
                             && j.Deadline.Date >= today)
@@ -388,12 +390,13 @@ namespace RecruitmentBackend.Services
                         from c in cj.DefaultIfEmpty()
                         join jl in _context.JobLevels.AsNoTracking() on j.JobLevelID equals jl.JobLevelID into jlj
                         from jl in jlj.DefaultIfEmpty()
-                        where j.JobID == jobId
+                        where (j.Slug == lookup || j.JobID == lookup)
                               && j.Status == "Published"
                               && (!j.StartDate.HasValue || j.StartDate.Value.Date <= today)
                               && j.Deadline.Date >= today
                         select new {
                             id = j.JobID,
+                            slug = !string.IsNullOrWhiteSpace(j.Slug) ? j.Slug : j.JobID,
                             title = !string.IsNullOrWhiteSpace(j.Title) ? j.Title : (p != null ? p.PositionName : "Vị trí chưa cập nhật"),
                             positionName = p != null ? p.PositionName : "Vị trí chưa cập nhật",
                             categoryName = c != null ? c.Name : "Khác",
@@ -454,6 +457,7 @@ namespace RecruitmentBackend.Services
                 .Select(x => new JobSummaryDto
                 {
                     Id = x.j.JobID,
+                    Slug = !string.IsNullOrWhiteSpace(x.j.Slug) ? x.j.Slug : x.j.JobID,
                     Title = !string.IsNullOrWhiteSpace(x.j.Title) ? x.j.Title : (x.p != null ? x.p.PositionName : "Vị trí chưa cập nhật"),
                     Company = "Công Ty AI Recruitment", 
                     Salary = (x.j.SalaryMin == 0 && x.j.SalaryMax == 0) ? "Thỏa thuận" : $"{x.j.SalaryMin:N0} - {x.j.SalaryMax:N0} triệu",
@@ -473,7 +477,9 @@ namespace RecruitmentBackend.Services
         public async Task<IEnumerable<JobSummaryDto>> GetRelatedJobsAsync(string jobId, int limit = 3)
         {
             limit = Math.Clamp(limit, 1, 50);
-            var targetJob = await _context.JobPostings.AsNoTracking().FirstOrDefaultAsync(j => j.JobID == jobId);
+            string lookup = (jobId ?? string.Empty).Trim();
+            var targetJob = await _context.JobPostings.AsNoTracking().FirstOrDefaultAsync(j => j.Slug == lookup || j.JobID == lookup);
+            string resolvedJobId = targetJob?.JobID ?? lookup;
             string? categoryId = targetJob?.CategoryID;
             DateTime today = JobLifecyclePolicy.TodayVietnam;
 
@@ -485,7 +491,7 @@ namespace RecruitmentBackend.Services
                         where j.Status == "Published"
                               && (!j.StartDate.HasValue || j.StartDate.Value.Date <= today)
                               && j.Deadline.Date >= today
-                              && j.JobID != jobId
+                              && j.JobID != resolvedJobId
                         select new { j, p, b };
 
             if (!string.IsNullOrEmpty(categoryId))
@@ -503,6 +509,7 @@ namespace RecruitmentBackend.Services
                 .Select(x => new JobSummaryDto
                 {
                     Id = x.j.JobID,
+                    Slug = !string.IsNullOrWhiteSpace(x.j.Slug) ? x.j.Slug : x.j.JobID,
                     Title = !string.IsNullOrWhiteSpace(x.j.Title) ? x.j.Title : (x.p != null ? x.p.PositionName : "Vị trí chưa cập nhật"),
                     Company = "Công Ty AI Recruitment", 
                     Salary = (x.j.SalaryMin == 0 && x.j.SalaryMax == 0) ? "Thỏa thuận" : $"{x.j.SalaryMin:N0} - {x.j.SalaryMax:N0} triệu",
