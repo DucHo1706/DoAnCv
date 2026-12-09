@@ -98,7 +98,7 @@ export function StandaloneCvUploadCard({
                 {selectedJob.company} · {selectedJob.location}
               </Text>
             </div>
-            <Link to={`/jobs/${selectedJob.id}`} style={{ flexShrink: 0 }}>
+            <Link to={`/jobs/${(selectedJob as any).slug || selectedJob.id}`} style={{ flexShrink: 0 }}>
               <Button size="small" type="link" style={{ padding: 0 }}>
                 Xem JD <ArrowRightOutlined />
               </Button>

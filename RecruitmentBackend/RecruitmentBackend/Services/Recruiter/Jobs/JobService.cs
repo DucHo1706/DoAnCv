@@ -60,10 +60,19 @@ namespace RecruitmentBackend.Services
                 if (maxSal >= 1000) maxSal /= 1000000;
             }
 
+            string newJobId = Guid.NewGuid().ToString();
+            string slugTitle = !string.IsNullOrWhiteSpace(request.Title)
+                ? request.Title.Trim()
+                : (await _context.Positions.AsNoTracking()
+                    .Where(p => p.PositionID == request.PositionId)
+                    .Select(p => p.PositionName)
+                    .FirstOrDefaultAsync() ?? "viec-lam");
+
             var newJob = new JobPosting
             {
-                JobID = Guid.NewGuid().ToString(),
+                JobID = newJobId,
                 Title = string.IsNullOrWhiteSpace(request.Title) ? null : request.Title.Trim(),
+                Slug = RecruitmentBackend.Utilities.SlugHelper.GenerateJobSlug(slugTitle, newJobId),
                 PositionID = request.PositionId,
                 BranchID = request.BranchId,
                 CategoryID = request.CategoryId,

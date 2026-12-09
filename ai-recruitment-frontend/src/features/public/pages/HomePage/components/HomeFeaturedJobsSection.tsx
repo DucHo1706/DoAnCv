@@ -16,6 +16,7 @@ export interface HomePublicJob {
   jobID?: string;
   jobId?: string;
   id?: string;
+  slug?: string;
   title?: string;
   positionName?: string;
   branchName?: string;
@@ -197,10 +198,11 @@ export function HomeFeaturedJobsSection({
           <Row gutter={[16, 16]}>
             {jobs.slice(0, 9).map((job, idx) => {
               const id = job.jobID || job.jobId || job.id || String(idx);
+              const slugOrId = job.slug || id;
               const title = job.positionName || job.title || "Vị trí đang tuyển";
               return (
                 <Col xs={24} md={12} lg={8} key={id}>
-                  <Link to={`/jobs/${id}`} style={{ display: "block", height: "100%" }}>
+                  <Link to={`/jobs/${slugOrId}`} style={{ display: "block", height: "100%" }}>
                     <Card
                       className="hover-card entry-anim"
                       style={

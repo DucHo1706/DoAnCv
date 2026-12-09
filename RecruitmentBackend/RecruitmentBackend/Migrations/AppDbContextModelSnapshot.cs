@@ -85,8 +85,28 @@ namespace RecruitmentBackend.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("EmailVerificationOtp")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTime?>("EmailVerificationOtpExpiry")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsEmailVerified")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime?>("LockoutEnd")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("LoginOtp")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTime?>("LoginOtpExpiry")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LoginOtpFailedAttempts")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("OtpExpiry")
                         .HasColumnType("datetime2");
@@ -911,6 +931,10 @@ namespace RecruitmentBackend.Migrations
                     b.Property<decimal>("SalaryMin")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("Slug")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<DateTime?>("StartDate")
                         .HasColumnType("datetime2");
 
@@ -943,6 +967,10 @@ namespace RecruitmentBackend.Migrations
                     b.HasIndex("RecruiterID");
 
                     b.HasIndex("RepostedFromJobID");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasFilter("[Slug] IS NOT NULL");
 
                     b.HasIndex("Status");
 
@@ -1354,6 +1382,47 @@ namespace RecruitmentBackend.Migrations
                     b.ToTable("TalentPoolInteractions");
                 });
 
+            modelBuilder.Entity("RecruitmentBackend.Models.TrustedDevice", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("AccountID")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("DeviceTokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("LastUsedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountID", "DeviceTokenHash")
+                        .IsUnique();
+
+                    b.ToTable("TrustedDevices");
+                });
+
             modelBuilder.Entity("RecruitmentBackend.Models.AIEvaluation", b =>
                 {
                     b.HasOne("RecruitmentBackend.Models.Application", null)
@@ -1744,6 +1813,17 @@ namespace RecruitmentBackend.Migrations
                     b.Navigation("JobPosting");
 
                     b.Navigation("TalentPoolCandidate");
+                });
+
+            modelBuilder.Entity("RecruitmentBackend.Models.TrustedDevice", b =>
+                {
+                    b.HasOne("RecruitmentBackend.Models.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
                 });
 
             modelBuilder.Entity("RecruitmentBackend.Models.Account", b =>

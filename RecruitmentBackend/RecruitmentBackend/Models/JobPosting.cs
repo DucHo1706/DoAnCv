@@ -12,6 +12,9 @@ namespace RecruitmentBackend.Models
 
         [MaxLength(250)]
         public string? Title { get; set; }
+
+        [MaxLength(300)]
+        public string? Slug { get; set; }
         
         [MaxLength(450)]
         public string RecruiterID { get; set; }

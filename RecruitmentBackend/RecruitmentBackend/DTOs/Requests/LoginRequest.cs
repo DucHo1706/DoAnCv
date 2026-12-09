@@ -10,5 +10,8 @@ namespace RecruitmentBackend.DTOs.Requests
 
         [Required(ErrorMessage = "Vui lòng nhập Mật khẩu")]
         public string Password { get; set; }
+
+        public string? TrustedDeviceToken { get; set; }
+        public string? DeviceName { get; set; }
     }
 }

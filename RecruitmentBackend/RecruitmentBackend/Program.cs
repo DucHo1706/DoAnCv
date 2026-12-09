@@ -47,6 +47,12 @@ if (!Directory.Exists(uploadPath))
     Directory.CreateDirectory(uploadPath);
 }
 
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadPath),
+    RequestPath = "/Uploads"
+});
+
 using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -62,6 +68,23 @@ using (var scope = app.Services.CreateScope())
         foreach (var acc in legacyAccounts)
         {
             acc.PasswordHash = passwordHasher.HashPassword(acc, acc.PasswordHash!);
+        }
+        await context.SaveChangesAsync();
+    }
+
+    // Tự động backfill Slug cho các tin tuyển dụng cũ chưa có Slug
+    var jobsMissingSlug = await context.JobPostings
+        .Include(j => j.Position)
+        .Where(j => string.IsNullOrEmpty(j.Slug))
+        .ToListAsync();
+    if (jobsMissingSlug.Count > 0)
+    {
+        foreach (var job in jobsMissingSlug)
+        {
+            string baseTitle = !string.IsNullOrWhiteSpace(job.Title)
+                ? job.Title!
+                : (job.Position?.PositionName ?? "viec-lam");
+            job.Slug = RecruitmentBackend.Utilities.SlugHelper.GenerateJobSlug(baseTitle, job.JobID);
         }
         await context.SaveChangesAsync();
     }
